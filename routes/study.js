@@ -1,0 +1,243 @@
+const express = require('express');
+const router = express.Router();
+const multer = require('multer');
+const pdfParse = require('pdf-parse');
+const Task = require('../models/Task');
+const QuizAttempt = require('../models/QuizAttempt');
+const authMiddleware = require('../middleware/auth');
+const { generateGeminiContent } = require('../services/geminiService');
+const { getRevisionSchedule, calculatePriorityWeight } = require('../services/adaptiveEngine');
+const mlEngine = require('../services/mlModel');
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 } // 15MB
+});
+
+router.use(authMiddleware);
+
+// POST /api/study/explain
+router.post('/explain', upload.single('file'), async (req, res) => {
+  try {
+    const topic = (req.body.topic || '').trim();
+    let fileText = '';
+    let fileBase64 = null;
+    let fileMime = null;
+    let fileName = null;
+
+    if (req.file) {
+      fileName = req.file.originalname;
+      fileMime = req.file.mimetype;
+      if (fileMime === 'application/pdf') {
+        const parsed = await pdfParse(req.file.buffer);
+        fileText = (parsed.text || '').trim();
+      } else if (fileMime.startsWith('text/') || fileName.match(/\.(txt|md)$/i)) {
+        fileText = req.file.buffer.toString('utf-8');
+      } else if (fileMime.startsWith('image/')) {
+        fileBase64 = req.file.buffer.toString('base64');
+      }
+    }
+
+    if (!topic && !fileText && !fileBase64) {
+      return res.status(400).json({ error: 'Please enter a topic or upload a photo/document.' });
+    }
+
+    const title = topic || (fileName ? `Study Material from ${fileName}` : 'Study Topic');
+
+    let prompt = `You are Study Pilot AI, an expert teacher. Create clear, beautifully structured Notion-style study notes for: "${title}".
+Strictly organize using these headings:
+## Definition
+## Core Concepts
+## Step-by-Step Breakdown
+## Real-World Examples
+## Key Takeaways
+
+Ensure clear bullet points and bold key technical terms.`;
+
+    const contents = [{ role: 'user', parts: [] }];
+
+    if (fileBase64) {
+      prompt += `\n\nCarefully read this uploaded document/photo, extract all handwritten or printed concepts, formulas, and diagrams, and explain them thoroughly.`;
+      contents[0].parts.push({ text: prompt });
+      contents[0].parts.push({
+        inlineData: {
+          mimeType: fileMime,
+          data: fileBase64
+        }
+      });
+    } else {
+      if (fileText) {
+        prompt += `\n\nReference Material from uploaded file (${fileName}):\n${fileText.slice(0, 10000)}`;
+      }
+      contents[0].parts.push({ text: prompt });
+    }
+
+    const notesContent = await generateGeminiContent({ contents });
+
+    return res.json({
+      ok: true,
+      topicTitle: title,
+      sourceName: fileName,
+      content: notesContent
+    });
+  } catch (err) {
+    console.error('Study explain error:', err);
+    return res.status(500).json({ error: err.message || 'Failed to generate study explanation.' });
+  }
+});
+
+// POST /api/study/quiz
+router.post('/quiz', async (req, res) => {
+  try {
+    const { topic, notesContext } = req.body;
+    if (!topic) {
+      return res.status(400).json({ error: 'Topic is required to generate a quiz.' });
+    }
+
+    const prompt = `You are Study Pilot AI exam generator. Generate exactly 5 high-quality, concept-testing multiple choice questions on the topic: "${topic}".
+${notesContext ? `Base the questions primarily on these study notes:\n${notesContext.slice(0, 4000)}` : ''}
+
+Respond in strict JSON with the following structure:
+[
+  {
+    "question": "Question statement here?",
+    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "correctIndex": 0,
+    "explanation": "Detailed explanation why the correct answer is correct.",
+    "subtopic": "Specific subconcept tested"
+  }
+]`;
+
+    const response = await generateGeminiContent({
+      prompt,
+      responseMimeType: 'application/json'
+    });
+
+    let questions = [];
+    try {
+      questions = JSON.parse(response);
+    } catch {
+      return res.status(500).json({ error: 'Failed to parse generated quiz questions.' });
+    }
+
+    return res.json({
+      ok: true,
+      topic,
+      questions: questions.slice(0, 5)
+    });
+  } catch (err) {
+    console.error('Study quiz error:', err);
+    return res.status(500).json({ error: err.message || 'Failed to generate quiz.' });
+  }
+});
+
+// POST /api/study/quiz/submit
+router.post('/quiz/submit', async (req, res) => {
+  try {
+    const { topic, subject, score, totalQuestions, questions, answersLog, taskId } = req.body;
+    if (score === undefined || !totalQuestions || !topic) {
+      return res.status(400).json({ error: 'Missing required quiz submission fields.' });
+    }
+
+    const percentage = Math.round((score / totalQuestions) * 100);
+
+    // Identify weak subtopics from missed questions
+    const weakSubtopics = [];
+    if (Array.isArray(questions) && Array.isArray(answersLog)) {
+      questions.forEach((q, idx) => {
+        if (answersLog[idx] !== q.correctIndex) {
+          if (q.subtopic && !weakSubtopics.includes(q.subtopic)) {
+            weakSubtopics.push(q.subtopic);
+          }
+        }
+      });
+    }
+
+    const attempt = await QuizAttempt.create({
+      userId: req.user._id,
+      topic,
+      subject: subject || 'General',
+      score,
+      totalQuestions,
+      percentage,
+      weakSubtopics,
+      questions: questions || []
+    });
+
+    // Match or create Task to update masteryScore
+    let matchedTask = null;
+    if (taskId) {
+      matchedTask = await Task.findOne({ _id: taskId, userId: req.user._id });
+    }
+    if (!matchedTask) {
+      matchedTask = await Task.findOne({
+        userId: req.user._id,
+        topic: { $regex: new RegExp(topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }
+      });
+    }
+
+    let revisionTask = null;
+    if (matchedTask) {
+      // Dynamic ML Retraining with new observation
+      mlEngine.addObservation({
+        difficulty: matchedTask.difficulty,
+        durationMins: matchedTask.durationMins,
+        missedCount: matchedTask.missedCount,
+        pastQuizScore: matchedTask.masteryScore,
+        actualQuizScore: percentage
+      });
+
+      // Update mastery score with moving average
+      const oldMastery = matchedTask.masteryScore || 40;
+      matchedTask.masteryScore = Math.round(0.4 * oldMastery + 0.6 * percentage);
+      if (percentage >= 75) matchedTask.status = 'completed';
+
+      const { priorityWeight, predictedRisk, optimalDuration } = calculatePriorityWeight({
+        difficulty: matchedTask.difficulty,
+        targetDate: matchedTask.scheduledDate,
+        masteryScore: matchedTask.masteryScore,
+        missedCount: matchedTask.missedCount
+      });
+      matchedTask.priorityWeight = priorityWeight;
+      matchedTask.predictedRisk = predictedRisk;
+      matchedTask.optimalDuration = optimalDuration;
+      await matchedTask.save();
+    }
+
+    // If score < 60%, auto-schedule revision session on Calendar for tomorrow
+    if (percentage < 60) {
+      const { revisionDate, revisionTime } = getRevisionSchedule();
+      const subjectName = matchedTask ? matchedTask.subject : (subject || 'General');
+
+      revisionTask = await Task.create({
+        userId: req.user._id,
+        subject: subjectName,
+        topic: `Revision: ${topic}`,
+        description: `Auto-scheduled spaced repetition revision (scored ${percentage}% on previous quiz). Focus on: ${weakSubtopics.join(', ') || topic}.`,
+        scheduledDate: revisionDate,
+        scheduledTime: revisionTime,
+        durationMins: 45,
+        difficulty: 4,
+        priorityWeight: 85,
+        masteryScore: percentage,
+        status: 'pending',
+        missedCount: 0,
+        cluster: 'High Risk'
+      });
+    }
+
+    return res.json({
+      ok: true,
+      attempt,
+      percentage,
+      weakSubtopics,
+      updatedTask: matchedTask,
+      revisionScheduled: revisionTask
+    });
+  } catch (err) {
+    console.error('Submit quiz error:', err);
+    return res.status(500).json({ error: 'Failed to save quiz attempt.' });
+  }
+});
+
+module.exports = router;

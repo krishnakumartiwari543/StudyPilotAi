@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --color-notion-bg: #FFFFFF;
+  --color-notion-sidebar: #F7F7F5;
+  --color-notion-callout: #F1F1EF;
+  --color-notion-hover: #EFEFED;
+  --color-notion-border: #E9E9E7;
+  --color-notion-text: #37352F;
+  --color-notion-muted: #787774;
+
+  --color-notion-darkBg: #191919;
+  --color-notion-darkSidebar: #202020;
+  --color-notion-darkCallout: #252525;
+  --color-notion-darkHover: #2C2C2C;
+  --color-notion-darkBorder: #2F2F2F;
+  --color-notion-darkText: #D4D4D4;
+  --color-notion-darkMuted: #9B9A97;
+}
+
+/* Notion-like subtle scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(55, 53, 47, 0.16); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(55, 53, 47, 0.28); }
+.dark ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); }
+.dark ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
+
+/* Smooth page fade */
+@keyframes pageFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter { animation: pageFade 0.18s ease-out forwards; }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+.animate-fadeIn { animation: fadeIn 0.18s ease-out forwards; }
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-slideUp { animation: slideUp 0.22s ease-out forwards; }
+
+/* Voice Assistant Orb Animations */
+@keyframes orbPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.45); }
+  50% { transform: scale(1.08); box-shadow: 0 0 36px 12px rgba(99, 102, 241, 0.35); }
+}
+@keyframes orbSpeak {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+  50% { transform: scale(1.12); box-shadow: 0 0 40px 14px rgba(16, 185, 129, 0.35); }
+}
+@keyframes waveBar {
+  0%, 100% { height: 8px; }
+  50% { height: 28px; }
+}
+.orb-listening { animation: orbPulse 1.4s infinite ease-in-out; }
+.orb-speaking { animation: orbSpeak 1.1s infinite ease-in-out; }
+.wave-bar { animation: waveBar 0.9s infinite ease-in-out; }
+
+/* Notion toggle arrow */
+.toggle-chevron { transition: transform 0.15s ease; }
+.toggle-open .toggle-chevron { transform: rotate(90deg); }
+
+input[type="range"] { accent-color: #2383E2; }
