@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Api, AuthService, formatTime12h, toISODate } from './services/api';
+import { Api, AuthService, formatTime12h, getSubjectStyle, toISODate } from './services/api';
 import LoginScreen from './components/LoginScreen';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
@@ -116,7 +116,7 @@ export default function App() {
         body,
         time: 'Just now',
         read: false,
-        route: `#/${route}`
+        route
       },
       ...prev.slice(0, 19)
     ]);
@@ -224,6 +224,17 @@ export default function App() {
     showToast('Logged out successfully.', 'info');
   };
 
+  useEffect(() => {
+    const handleAuthLogout = () => {
+      AuthService.clearSession();
+      setToken(null);
+      setUser(null);
+    };
+
+    window.addEventListener('auth-logout', handleAuthLogout);
+    return () => window.removeEventListener('auth-logout', handleAuthLogout);
+  }, []);
+
   // Task Actions
   const handleMarkTaskDone = async (taskId) => {
     try {
@@ -268,10 +279,16 @@ export default function App() {
     if (!modulesMap[s]) modulesMap[s] = [];
     modulesMap[s].push(t);
   });
-  const modules = Object.keys(modulesMap).map(s => ({
-    name: s,
-    topics: modulesMap[s]
-  }));
+  const modules = Object.keys(modulesMap).map(s => {
+    const style = getSubjectStyle(s);
+    return {
+      id: s,
+      title: s,
+      icon: style.icon,
+      color: style.color,
+      topics: modulesMap[s]
+    };
+  });
 
   const completedTaskCount = progressReport?.completedTasks ?? tasks.filter(
     t => t.status === 'completed' || t.masteryScore >= 75
