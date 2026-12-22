@@ -9,6 +9,8 @@ export default function HomePage({
   user,
   tasks,
   overallProgress,
+  completedTasks,
+  totalTasks,
   weakestTopic,
   onNavigate,
   onStudyTopic,
@@ -74,6 +76,9 @@ export default function HomePage({
           </div>
           <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">{overallProgress}%</span>
         </div>
+        <p className="text-xs text-notion-muted dark:text-notion-darkMuted">
+          {completedTasks} of {totalTasks} tasks
+        </p>
         <div className="w-full h-3 bg-notion-hover dark:bg-notion-darkHover rounded-full overflow-hidden">
           <div
             className="h-full bg-blue-600 dark:bg-blue-500 rounded-full transition-all duration-500"

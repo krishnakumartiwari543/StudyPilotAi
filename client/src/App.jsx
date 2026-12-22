@@ -273,9 +273,13 @@ export default function App() {
     topics: modulesMap[s]
   }));
 
-  const overallProgress = tasks.length
-    ? Math.round((tasks.filter(t => t.status === 'completed').length / tasks.length) * 100)
-    : (progressReport?.completionPercentage || 0);
+  const completedTaskCount = progressReport?.completedTasks ?? tasks.filter(
+    t => t.status === 'completed' || t.masteryScore >= 75
+  ).length;
+  const totalTaskCount = progressReport?.totalTasks ?? tasks.length;
+  const overallProgress = progressReport?.completionPercentage ?? (
+    totalTaskCount > 0 ? Math.round((completedTaskCount / totalTaskCount) * 100) : 0
+  );
 
   const weakestTopic = progressReport?.weakTopics?.[0] || null;
 
@@ -292,6 +296,8 @@ export default function App() {
         onNavigate={navigateTo}
         modules={modules}
         overallProgress={overallProgress}
+        completedTasks={completedTaskCount}
+        totalTasks={totalTaskCount}
         isOpen={mobileSidebarOpen}
         onClose={() => setMobileSidebarOpen(false)}
         isCollapsed={sidebarCollapsed}
@@ -335,6 +341,8 @@ export default function App() {
               user={user}
               tasks={tasks}
               overallProgress={overallProgress}
+              completedTasks={completedTaskCount}
+              totalTasks={totalTaskCount}
               weakestTopic={weakestTopic}
               onNavigate={navigateTo}
               onStudyTopic={(topic) => navigateTo('study', { topic })}

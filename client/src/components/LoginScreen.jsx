@@ -4,8 +4,8 @@ import { Sun, Moon } from 'lucide-react';
 
 export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
   const [view, setView] = useState('login'); // 'login' | 'register' | 'forgot'
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('1234');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   
   // Register state
   const [regName, setRegName] = useState('');
@@ -245,12 +245,6 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
                 Sign In
               </button>
             </div>
-          )}
-
-          {view === 'login' && (
-            <p className="text-[11px] text-notion-muted dark:text-notion-darkMuted font-mono">
-              Default Demo Login: <strong className="text-notion-text dark:text-white">admin</strong> / <strong className="text-notion-text dark:text-white">1234</strong>
-            </p>
           )}
 
           <button

@@ -7,6 +7,8 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarEleme
 
 export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, isDarkMode }) {
   const overallPct = report?.completionPercentage ?? 0;
+  const completedTasks = report?.completedTasks ?? 0;
+  const totalTasks = report?.totalTasks ?? 0;
   const avgQuiz = report?.avgQuizScore ?? 70;
   const weakTopics = report?.weakTopics || [];
   const subjectProgress = report?.subjectProgress || [];
@@ -45,9 +47,9 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
     labels: subjectProgress.length ? subjectProgress.map(s => s.subject.slice(0, 14)) : ['Subjects'],
     datasets: [{
       label: 'Progress (%)',
-      data: subjectProgress.length ? subjectProgress.map(s => s.masteryPercentage) : [75],
+      data: subjectProgress.length ? subjectProgress.map(s => s.completionPercentage) : [0],
       backgroundColor: subjectProgress.length 
-        ? subjectProgress.map(s => s.masteryPercentage < 50 ? '#EF4444' : (s.masteryPercentage < 75 ? '#F59E0B' : '#10B981'))
+        ? subjectProgress.map(s => s.completionPercentage < 50 ? '#EF4444' : (s.completionPercentage < 75 ? '#F59E0B' : '#10B981'))
         : ['#10B981'],
       borderRadius: 6
     }]
@@ -89,6 +91,9 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
             <div className="text-sm font-semibold">Overall Completion Progress</div>
             <div className="text-xs text-notion-muted">
               Average Quiz Score: <strong>{avgQuiz}%</strong> · {weakTopics.length} weak topic(s) detected by ML
+            </div>
+            <div className="text-xs text-notion-muted">
+              {completedTasks} of {totalTasks} tasks
             </div>
           </div>
           <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">{overallPct}%</span>
@@ -145,14 +150,14 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-sm font-semibold">{sp.subject}</div>
-                  <div className="text-xs text-notion-muted">{sp.completedTopics}/{sp.totalTopics} topics completed</div>
+                  <div className="text-xs text-notion-muted">{sp.completedTopics} of {sp.totalTopics} tasks</div>
                 </div>
-                <span className="font-mono text-xs font-bold">{sp.masteryPercentage}%</span>
+                <span className="font-mono text-xs font-bold">{sp.completionPercentage}%</span>
               </div>
               <div className="w-full h-2 bg-notion-hover dark:bg-notion-darkHover rounded-full overflow-hidden">
                 <div
                   className="h-full bg-blue-600 rounded-full transition-all duration-300"
-                  style={{ width: `${sp.masteryPercentage}%` }}
+                  style={{ width: `${sp.completionPercentage}%` }}
                 />
               </div>
             </div>

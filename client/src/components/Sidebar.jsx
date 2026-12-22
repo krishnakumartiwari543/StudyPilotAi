@@ -16,6 +16,8 @@ export default function Sidebar({
   onNavigate,
   modules,
   overallProgress,
+  completedTasks,
+  totalTasks,
   isOpen,
   onClose,
   isCollapsed,
@@ -133,6 +135,9 @@ export default function Sidebar({
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="font-medium text-notion-muted dark:text-notion-darkMuted">Overall Progress</span>
               <span className="font-semibold">{overallProgress}%</span>
+            </div>
+            <div className="text-[10px] text-notion-muted dark:text-notion-darkMuted mb-1.5">
+              {completedTasks} of {totalTasks} tasks
             </div>
             <div className="w-full h-1.5 bg-notion-hover dark:bg-notion-darkHover rounded-full overflow-hidden">
               <div 
