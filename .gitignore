@@ -22,3 +22,7 @@ yarn-error.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# ML workspace
+ml_service/.venv/
+ml_service/data/
