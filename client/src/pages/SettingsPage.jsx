@@ -1,8 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Moon, Sun, Bell, User, LogOut } from 'lucide-react';
+import { AuthService } from '../services/api';
 
 export default function SettingsPage({ user, isDarkMode, onToggleTheme, onLogout, showToast }) {
   const notifPerm = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const handleRequestNotifications = async () => {
     if (!('Notification' in window)) {
@@ -15,6 +20,25 @@ export default function SettingsPage({ user, isDarkMode, onToggleTheme, onLogout
     } else {
       showToast(`Permission status: ${perm}`, 'info');
     }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      showToast('New passwords do not match.', 'error');
+      return;
+    }
+    setChangingPassword(true);
+    const res = await AuthService.changePassword(currentPassword, newPassword);
+    setChangingPassword(false);
+    if (!res.ok) {
+      showToast(res.error || 'Failed to change password.', 'error');
+      return;
+    }
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    showToast(res.message || 'Password changed successfully.', 'success');
   };
 
   return (
@@ -92,6 +116,47 @@ export default function SettingsPage({ user, isDarkMode, onToggleTheme, onLogout
           </button>
         </div>
       </div>
+
+      {/* Change Password */}
+      <form
+        onSubmit={handleChangePassword}
+        className="p-5 rounded-xl border border-notion-border dark:border-notion-darkBorder space-y-3 bg-notion-bg dark:bg-notion-darkBg"
+      >
+        <h2 className="text-sm font-semibold">Change Password</h2>
+        <input
+          type="password"
+          required
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          placeholder="Current password"
+          className="w-full rounded-md border border-notion-border dark:border-notion-darkBorder px-3 py-2 text-xs"
+        />
+        <input
+          type="password"
+          required
+          minLength={4}
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          placeholder="New password"
+          className="w-full rounded-md border border-notion-border dark:border-notion-darkBorder px-3 py-2 text-xs"
+        />
+        <input
+          type="password"
+          required
+          minLength={4}
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder="Confirm new password"
+          className="w-full rounded-md border border-notion-border dark:border-notion-darkBorder px-3 py-2 text-xs"
+        />
+        <button
+          type="submit"
+          disabled={changingPassword}
+          className="px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+        >
+          {changingPassword ? 'Changing...' : 'Change Password'}
+        </button>
+      </form>
     </div>
   );
 }

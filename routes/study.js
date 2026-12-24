@@ -4,22 +4,57 @@ const multer = require('multer');
 const pdfParse = require('pdf-parse');
 const Task = require('../models/Task');
 const QuizAttempt = require('../models/QuizAttempt');
+const QuizSession = require('../models/QuizSession');
 const authMiddleware = require('../middleware/auth');
 const { generateGeminiContent } = require('../services/geminiService');
 const { getRevisionSchedule, calculatePriorityWeight } = require('../services/adaptiveEngine');
 const mlEngine = require('../services/mlModel');
+const { aiLimiter } = require('../middleware/rateLimit');
+const {
+  isNonEmptyString,
+  isOptionalString,
+  isValidObjectId
+} = require('../utils/validation');
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 } // 15MB
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter(req, file, callback) {
+    const allowedMimeTypes = new Set([
+      'application/pdf',
+      'text/plain',
+      'text/markdown',
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ]);
+    const allowedExtension = /\.(pdf|txt|md|png|jpe?g|webp)$/i.test(file.originalname);
+    if (!allowedMimeTypes.has(file.mimetype) || !allowedExtension) {
+      return callback(new Error('Unsupported study file type.'));
+    }
+    callback(null, true);
+  }
 });
+
+function handleUpload(req, res, next) {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Invalid study upload.' });
+    }
+    next();
+  });
+}
 
 router.use(authMiddleware);
 
 // POST /api/study/explain
-router.post('/explain', upload.single('file'), async (req, res) => {
+router.post('/explain', aiLimiter, handleUpload, async (req, res) => {
   try {
-    const topic = (req.body.topic || '').trim();
+    const body = req.body || {};
+    if (!isOptionalString(body.topic, 500)) {
+      return res.status(400).json({ error: 'Topic must be a string.' });
+    }
+    const topic = (body.topic || '').trim();
     let fileText = '';
     let fileBase64 = null;
     let fileMime = null;
@@ -87,11 +122,17 @@ Ensure clear bullet points and bold key technical terms.`;
 });
 
 // POST /api/study/quiz
-router.post('/quiz', async (req, res) => {
+router.post('/quiz', aiLimiter, async (req, res) => {
   try {
-    const { topic, notesContext } = req.body;
-    if (!topic) {
+    const { topic, notesContext, taskId } = req.body || {};
+    if (!isNonEmptyString(topic, 500)) {
       return res.status(400).json({ error: 'Topic is required to generate a quiz.' });
+    }
+    if (!isOptionalString(notesContext, 10000)) {
+      return res.status(400).json({ error: 'Notes context must be a string.' });
+    }
+    if (taskId !== undefined && !isValidObjectId(taskId)) {
+      return res.status(400).json({ error: 'Invalid task ID.' });
     }
 
     const prompt = `You are Study Pilot AI exam generator. Generate exactly 5 high-quality, concept-testing multiple choice questions on the topic: "${topic}".
@@ -120,10 +161,29 @@ Respond in strict JSON with the following structure:
       return res.status(500).json({ error: 'Failed to parse generated quiz questions.' });
     }
 
+    const matchedTask = taskId
+      ? await Task.findOne({ _id: taskId, userId: req.user._id })
+      : null;
+
+    const session = await QuizSession.create({
+      userId: req.user._id,
+      topic,
+      subject: matchedTask?.subject || 'General',
+      questions: questions.slice(0, 5),
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000)
+    });
+
+    const safeQuestions = session.questions.map(q => ({
+      question: q.question,
+      options: q.options,
+      subtopic: q.subtopic
+    }));
+
     return res.json({
       ok: true,
       topic,
-      questions: questions.slice(0, 5)
+      sessionId: session._id,
+      questions: safeQuestions
     });
   } catch (err) {
     console.error('Study quiz error:', err);
@@ -134,35 +194,123 @@ Respond in strict JSON with the following structure:
 // POST /api/study/quiz/submit
 router.post('/quiz/submit', async (req, res) => {
   try {
-    const { topic, subject, score, totalQuestions, questions, answersLog, taskId } = req.body;
-    if (score === undefined || !totalQuestions || !topic) {
+    const { sessionId, answersLog, taskId, submissionId } = req.body || {};
+    if (!sessionId || !submissionId || !Array.isArray(answersLog)) {
       return res.status(400).json({ error: 'Missing required quiz submission fields.' });
     }
+    if (!isValidObjectId(sessionId) || !isNonEmptyString(submissionId, 100)) {
+      return res.status(400).json({ error: 'Invalid quiz submission fields.' });
+    }
+    if (taskId !== undefined && !isValidObjectId(taskId)) {
+      return res.status(400).json({ error: 'Invalid task ID.' });
+    }
 
-    const percentage = Math.round((score / totalQuestions) * 100);
-
-    // Identify weak subtopics from missed questions
-    const weakSubtopics = [];
-    if (Array.isArray(questions) && Array.isArray(answersLog)) {
-      questions.forEach((q, idx) => {
-        if (answersLog[idx] !== q.correctIndex) {
-          if (q.subtopic && !weakSubtopics.includes(q.subtopic)) {
-            weakSubtopics.push(q.subtopic);
-          }
-        }
+    const existingAttempt = await QuizAttempt.findOne({
+      userId: req.user._id,
+      submissionId
+    });
+    if (existingAttempt) {
+      await QuizSession.updateOne(
+        {
+          _id: existingAttempt.sessionId,
+          userId: req.user._id,
+          submittedAt: { $exists: false }
+        },
+        { $set: { submittedAt: new Date() } }
+      );
+      const answerReview = existingAttempt.questions.map(q => ({
+        correctIndex: q.correctIndex,
+        explanation: q.explanation
+      }));
+      return res.json({
+        ok: true,
+        attempt: existingAttempt,
+        score: existingAttempt.score,
+        percentage: existingAttempt.percentage,
+        answerReview,
+        weakSubtopics: existingAttempt.weakSubtopics
       });
     }
 
-    const attempt = await QuizAttempt.create({
-      userId: req.user._id,
-      topic,
-      subject: subject || 'General',
-      score,
-      totalQuestions,
-      percentage,
-      weakSubtopics,
-      questions: questions || []
+    const session = await QuizSession.findOne({
+      _id: sessionId,
+      userId: req.user._id
     });
+    if (!session) {
+      return res.status(404).json({ error: 'Quiz session not found.' });
+    }
+    if (session.submittedAt) {
+      return res.status(409).json({ error: 'This quiz has already been submitted.' });
+    }
+    if (answersLog.length !== session.questions.length) {
+      return res.status(400).json({ error: 'Answer count does not match the quiz.' });
+    }
+    if (answersLog.some(answer => !Number.isInteger(answer) || answer < 0 || answer > 3)) {
+      return res.status(400).json({ error: 'Answers must be option indices from 0 to 3.' });
+    }
+
+    const score = session.questions.reduce(
+      (total, question, index) => total + (answersLog[index] === question.correctIndex ? 1 : 0),
+      0
+    );
+    const percentage = Math.round((score / session.questions.length) * 100);
+
+    // Identify weak subtopics from missed questions
+    const weakSubtopics = [];
+    session.questions.forEach((q, idx) => {
+      if (answersLog[idx] !== q.correctIndex) {
+        if (q.subtopic && !weakSubtopics.includes(q.subtopic)) {
+          weakSubtopics.push(q.subtopic);
+        }
+      }
+    });
+
+    let attempt;
+    try {
+      attempt = await QuizAttempt.create({
+        userId: req.user._id,
+        sessionId: session._id,
+        submissionId,
+        topic: session.topic,
+        subject: session.subject,
+        score,
+        totalQuestions: session.questions.length,
+        percentage,
+        weakSubtopics,
+        questions: session.questions
+      });
+    } catch (err) {
+      if (err?.code === 11000) {
+        attempt = await QuizAttempt.findOne({ userId: req.user._id, submissionId }) ||
+          await QuizAttempt.findOne({ userId: req.user._id, sessionId: session._id });
+        if (attempt) {
+          await QuizSession.updateOne(
+            {
+              _id: session._id,
+              userId: req.user._id,
+              submittedAt: { $exists: false }
+            },
+            { $set: { submittedAt: new Date() } }
+          );
+          const answerReview = attempt.questions.map(q => ({
+            correctIndex: q.correctIndex,
+            explanation: q.explanation
+          }));
+          return res.json({
+            ok: true,
+            attempt,
+            score: attempt.score,
+            percentage: attempt.percentage,
+            answerReview,
+            weakSubtopics: attempt.weakSubtopics
+          });
+        }
+      }
+      throw err;
+    }
+
+    session.submittedAt = new Date();
+    await session.save();
 
     // Match or create Task to update masteryScore
     let matchedTask = null;
@@ -172,7 +320,7 @@ router.post('/quiz/submit', async (req, res) => {
     if (!matchedTask) {
       matchedTask = await Task.findOne({
         userId: req.user._id,
-        topic: { $regex: new RegExp(topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }
+        topic: { $regex: new RegExp(session.topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }
       });
     }
 
@@ -229,7 +377,12 @@ router.post('/quiz/submit', async (req, res) => {
     return res.json({
       ok: true,
       attempt,
+      score,
       percentage,
+      answerReview: session.questions.map(q => ({
+        correctIndex: q.correctIndex,
+        explanation: q.explanation
+      })),
       weakSubtopics,
       updatedTask: matchedTask,
       revisionScheduled: revisionTask

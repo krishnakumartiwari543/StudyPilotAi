@@ -3,15 +3,26 @@ const router = express.Router();
 const ChatHistory = require('../models/ChatHistory');
 const authMiddleware = require('../middleware/auth');
 const { generateGeminiContent } = require('../services/geminiService');
+const { aiLimiter } = require('../middleware/rateLimit');
+const {
+  isNonEmptyString,
+  isOptionalString
+} = require('../utils/validation');
 
 router.use(authMiddleware);
 
 // POST /api/tutor/chat
-router.post('/chat', async (req, res) => {
+router.post('/chat', aiLimiter, async (req, res) => {
   try {
-    const { message, isVoiceMode, topic } = req.body;
-    if (!message || !message.trim()) {
+    const { message, isVoiceMode, topic } = req.body || {};
+    if (!isNonEmptyString(message, 5000)) {
       return res.status(400).json({ error: 'Message cannot be empty.' });
+    }
+    if (!isOptionalString(topic, 200)) {
+      return res.status(400).json({ error: 'Topic must be a string.' });
+    }
+    if (isVoiceMode !== undefined && typeof isVoiceMode !== 'boolean') {
+      return res.status(400).json({ error: 'Voice mode must be a boolean.' });
     }
 
     const cleanMsg = message.trim();

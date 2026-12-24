@@ -82,11 +82,11 @@ export const AuthService = {
       return { ok: false, error: err.message };
     }
   },
-  async forgotPassword(username, newPassword) {
+  async changePassword(currentPassword, newPassword) {
     try {
-      const data = await Api.request('/api/auth/forgot-password', {
+      const data = await Api.request('/api/auth/change-password', {
         method: 'POST',
-        body: JSON.stringify({ username, newPassword })
+        body: JSON.stringify({ currentPassword, newPassword })
       });
       return data;
     } catch (err) {

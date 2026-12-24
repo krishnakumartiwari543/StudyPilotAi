@@ -8,6 +8,13 @@ import {
 } from 'lucide-react';
 import { Api } from '../services/api';
 
+function createSubmissionId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default function StudyPage({
   tasks,
   initialTopic,
@@ -30,9 +37,15 @@ export default function StudyPage({
     questions: [],
     currentIndex: 0,
     score: 0,
+    percentage: 0,
     answered: false,
     finished: false,
     answersLog: [],
+    sessionId: null,
+    submissionId: null,
+    answerReview: [],
+    submissionError: '',
+    submitting: false,
     loading: false
   });
 
@@ -90,22 +103,29 @@ export default function StudyPage({
       questions: [],
       currentIndex: 0,
       score: 0,
+      percentage: 0,
       answered: false,
       finished: false,
       answersLog: [],
+      sessionId: null,
+      submissionId: createSubmissionId(),
+      answerReview: [],
+      submissionError: '',
+      submitting: false,
       loading: true
     });
 
     try {
       const data = await Api.request('/api/study/quiz', {
         method: 'POST',
-        body: JSON.stringify({ topic: topicTitle, notesContext })
+        body: JSON.stringify({ topic: topicTitle, notesContext, taskId })
       });
 
       if (data.ok && Array.isArray(data.questions) && data.questions.length > 0) {
         setQuizState(prev => ({
           ...prev,
           questions: data.questions,
+          sessionId: data.sessionId,
           loading: false
         }));
       }
@@ -117,8 +137,6 @@ export default function StudyPage({
 
   const handleAnswerClick = (optIdx) => {
     if (quizState.answered) return;
-    const currentQ = quizState.questions[quizState.currentIndex];
-    const isCorrect = optIdx === currentQ.correctIndex;
 
     setQuizState(prev => {
       const updatedLog = [...prev.answersLog];
@@ -126,7 +144,6 @@ export default function StudyPage({
       return {
         ...prev,
         answered: true,
-        score: isCorrect ? prev.score + 1 : prev.score,
         answersLog: updatedLog
       };
     });
@@ -141,29 +158,37 @@ export default function StudyPage({
       }));
     } else {
       // Finished quiz -> submit to MongoDB
-      setQuizState(prev => ({ ...prev, finished: true }));
       await submitQuizResults();
     }
   };
 
   const submitQuizResults = async () => {
+    setQuizState(prev => ({ ...prev, submitting: true, submissionError: '' }));
     try {
-      const matchedTask = quizState.taskId ? tasks.find(t => t._id === quizState.taskId) : null;
       const data = await Api.request('/api/study/quiz/submit', {
         method: 'POST',
         body: JSON.stringify({
-          topic: quizState.topicTitle,
-          subject: matchedTask ? matchedTask.subject : 'General',
-          score: quizState.score,
-          totalQuestions: quizState.questions.length,
-          questions: quizState.questions,
+          sessionId: quizState.sessionId,
           answersLog: quizState.answersLog,
-          taskId: quizState.taskId
+          taskId: quizState.taskId,
+          submissionId: quizState.submissionId
         })
       });
 
       if (data.ok) {
-        await onRefreshTasks();
+        setQuizState(prev => ({
+          ...prev,
+          score: data.score,
+          percentage: data.percentage,
+          answerReview: data.answerReview || [],
+          finished: true,
+          submitting: false
+        }));
+        try {
+          await onRefreshTasks();
+        } catch (refreshErr) {
+          console.warn('Quiz saved but task refresh failed:', refreshErr);
+        }
         if (data.revisionScheduled) {
           onToast(`Scored ${data.percentage}%. Revision scheduled for tomorrow!`, 'warning');
         } else {
@@ -171,6 +196,11 @@ export default function StudyPage({
         }
       }
     } catch (err) {
+      setQuizState(prev => ({
+        ...prev,
+        submitting: false,
+        submissionError: err.message
+      }));
       onToast('Failed to submit quiz: ' + err.message, 'error');
     }
   };
@@ -447,14 +477,8 @@ export default function StudyPage({
               <div className="space-y-2.5">
                 {quizState.questions[quizState.currentIndex].options.map((opt, idx) => {
                   let cls = 'border-notion-border dark:border-notion-darkBorder hover:bg-notion-callout dark:hover:bg-notion-darkCallout';
-                  if (quizState.answered) {
-                    if (idx === quizState.questions[quizState.currentIndex].correctIndex) {
-                      cls = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-medium';
-                    } else if (idx === quizState.answersLog[quizState.currentIndex]) {
-                      cls = 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200';
-                    } else {
-                      cls = 'border-notion-border/50 dark:border-notion-darkBorder/50 opacity-60';
-                    }
+                  if (quizState.answered && idx === quizState.answersLog[quizState.currentIndex]) {
+                    cls = 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-medium';
                   }
                   return (
                     <button
@@ -475,15 +499,35 @@ export default function StudyPage({
               {quizState.answered && (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-lg bg-notion-callout dark:bg-notion-darkCallout border border-notion-border dark:border-notion-darkBorder text-xs leading-relaxed">
-                    <strong className="font-semibold">Explanation:</strong> {quizState.questions[quizState.currentIndex].explanation}
+                    Answer recorded. Submit the quiz to see the correct answer and explanation.
                   </div>
                   <div className="flex justify-end">
-                    <button
-                      onClick={handleNextQuestion}
-                      className="px-4 py-2 rounded-md bg-notion-text dark:bg-white text-white dark:text-notion-darkBg text-xs font-semibold"
-                    >
-                      {quizState.currentIndex + 1 === quizState.questions.length ? 'Finish & Save to MongoDB →' : 'Next Question →'}
-                    </button>
+                    {quizState.submissionError ? (
+                      <div className="flex flex-col items-end gap-2">
+                        <div className="text-xs text-rose-600 dark:text-rose-400">
+                          {quizState.submissionError}
+                        </div>
+                        <button
+                          onClick={submitQuizResults}
+                          disabled={quizState.submitting}
+                          className="px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-60"
+                        >
+                          {quizState.submitting ? 'Retrying...' : 'Retry Submission'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={handleNextQuestion}
+                        disabled={quizState.submitting}
+                        className="px-4 py-2 rounded-md bg-notion-text dark:bg-white text-white dark:text-notion-darkBg text-xs font-semibold disabled:opacity-60"
+                      >
+                        {quizState.submitting
+                          ? 'Saving...'
+                          : (quizState.currentIndex + 1 === quizState.questions.length
+                            ? 'Finish & Save to MongoDB →'
+                            : 'Next Question →')}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}

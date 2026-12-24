@@ -1,8 +1,15 @@
 require('dotenv').config({ override: true });
+
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is required.');
+  process.exit(1);
+}
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const path = require('path');
+const { authLimiter, apiLimiter } = require('./middleware/rateLimit');
 
 // Route Handlers
 const authRoutes = require('./routes/auth');
@@ -25,7 +32,8 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // API Routes
-app.use('/api/auth', authRoutes);
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/plan', planRoutes);
 app.use('/api/study', studyRoutes);
 app.use('/api/tutor', tutorRoutes);
@@ -49,12 +57,12 @@ app.get('*', (req, res) => {
 // Connect to MongoDB and start server
 mongoose.connect(MONGO_URI)
   .then(async () => {
-    console.log(`Connected to MongoDB at ${MONGO_URI}`);
+    console.log('Connected to MongoDB.');
     app.listen(PORT, () => {
       console.log(`Study Pilot AI server running at http://localhost:${PORT}`);
     });
   })
   .catch((err) => {
-    console.error('Failed to connect to MongoDB:', err.message);
+    console.error('Failed to connect to MongoDB.', err?.code || '');
     process.exit(1);
   });

@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'studypilot_super_secret_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 async function authMiddleware(req, res, next) {
   try {

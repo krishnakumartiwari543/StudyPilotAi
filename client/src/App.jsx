@@ -302,7 +302,13 @@ export default function App() {
 
   // Render Login Screen if not authenticated
   if (!token) {
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} isDark={isDark} />;
+    return (
+      <LoginScreen
+        onLoginSuccess={handleLoginSuccess}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark(!isDark)}
+      />
+    );
   }
 
   return (
@@ -362,7 +368,7 @@ export default function App() {
               totalTasks={totalTaskCount}
               weakestTopic={weakestTopic}
               onNavigate={navigateTo}
-              onStudyTopic={(topic) => navigateTo('study', { topic })}
+              onStudyTopic={(topic, taskId) => navigateTo('study', { topic, taskId })}
               onMarkTaskDone={handleMarkTaskDone}
               onMarkTaskMissed={handleMarkTaskMissed}
               onOpenCheckinModal={() => setCheckinOpen(true)}

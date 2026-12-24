@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth');
-const { setCustomApiKey, getActiveApiKey } = require('../services/geminiService');
+const { getActiveApiKey } = require('../services/geminiService');
 
 router.use(authMiddleware);
 
@@ -13,16 +13,6 @@ router.get('/', (req, res) => {
     ok: true,
     hasCustomKey: !!activeKey,
     maskedKey
-  });
-});
-
-// POST /api/settings/apikey
-router.post('/apikey', (req, res) => {
-  const { apiKey } = req.body;
-  setCustomApiKey(apiKey);
-  res.json({
-    ok: true,
-    message: apiKey ? 'Runtime Gemini API key updated successfully.' : 'Reset to default environment API key.'
   });
 });
 

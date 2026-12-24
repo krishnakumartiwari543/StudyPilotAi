@@ -7,6 +7,17 @@ const quizAttemptSchema = new mongoose.Schema({
     required: true,
     index: true
   },
+  sessionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'QuizSession',
+    unique: true,
+    sparse: true
+  },
+  submissionId: {
+    type: String,
+    unique: true,
+    sparse: true
+  },
   topic: {
     type: String,
     required: true

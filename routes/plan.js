@@ -2,16 +2,50 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const pdfParse = require('pdf-parse');
+const mongoose = require('mongoose');
 const Task = require('../models/Task');
 const authMiddleware = require('../middleware/auth');
 const { generateGeminiContent } = require('../services/geminiService');
 const { calculatePriorityWeight, getRescheduleDateAndSlot } = require('../services/adaptiveEngine');
 const mlEngine = require('../services/mlModel');
+const { aiLimiter } = require('../middleware/rateLimit');
+const {
+  isNonEmptyString,
+  isOptionalString,
+  isValidDate,
+  isValidTime,
+  isValidObjectId,
+  isIntegerInRange
+} = require('../utils/validation');
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter(req, file, callback) {
+    const allowedMimeTypes = new Set([
+      'application/pdf',
+      'text/plain',
+      'text/markdown',
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ]);
+    const allowedExtension = /\.(pdf|txt|md|png|jpe?g|webp)$/i.test(file.originalname);
+    if (!allowedMimeTypes.has(file.mimetype) || !allowedExtension) {
+      return callback(new Error('Unsupported syllabus file type.'));
+    }
+    callback(null, true);
+  }
 });
+
+function handleUpload(req, res, next) {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Invalid syllabus upload.' });
+    }
+    next();
+  });
+}
 
 router.use(authMiddleware);
 
@@ -24,10 +58,17 @@ function formatISODate(d) {
 }
 
 // POST /api/plan/generate
-router.post('/generate', upload.single('file'), async (req, res) => {
+router.post('/generate', aiLimiter, handleUpload, async (req, res) => {
   try {
-    let syllabusText = (req.body.syllabusText || '').trim();
-    const preferredTime = req.body.preferredTime || '18:00';
+    const body = req.body || {};
+    if (!isOptionalString(body.syllabusText, 20000)) {
+      return res.status(400).json({ error: 'Syllabus text must be a string.' });
+    }
+    const preferredTime = body.preferredTime || '18:00';
+    if (!isValidTime(preferredTime)) {
+      return res.status(400).json({ error: 'Preferred time must use HH:mm format.' });
+    }
+    let syllabusText = (body.syllabusText || '').trim();
 
     if (req.file) {
       if (req.file.mimetype === 'application/pdf') {
@@ -114,49 +155,58 @@ ${syllabusText.slice(0, 15000)}`;
 
     // Schedule topics starting from today sequentially
     const createdTasks = [];
-    let dayOffset = 0;
     const baseDate = new Date();
+    const mongoSession = await mongoose.startSession();
 
-    for (const mod of extractedModules) {
-      const subject = mod.title || 'General';
-      const topics = Array.isArray(mod.topics) ? mod.topics : [];
+    try {
+      await mongoSession.withTransaction(async () => {
+        createdTasks.length = 0;
+        let dayOffset = 0;
 
-      for (const tp of topics) {
-        const taskDate = new Date(baseDate);
-        taskDate.setDate(taskDate.getDate() + dayOffset);
-        const isoDate = formatISODate(taskDate);
+        for (const mod of extractedModules) {
+          const subject = mod.title || 'General';
+          const topics = Array.isArray(mod.topics) ? mod.topics : [];
 
-        const diff = Math.min(5, Math.max(1, tp.difficulty || 3));
-        const dur = Math.min(120, Math.max(30, tp.duration || 45));
+          for (const tp of topics) {
+            const taskDate = new Date(baseDate);
+            taskDate.setDate(taskDate.getDate() + dayOffset);
+            const isoDate = formatISODate(taskDate);
 
-        const { priorityWeight, predictedRisk, optimalDuration } = calculatePriorityWeight({
-          difficulty: diff,
-          targetDate: isoDate,
-          masteryScore: 30,
-          missedCount: 0
-        });
+            const diff = Math.min(5, Math.max(1, tp.difficulty || 3));
+            const dur = Math.min(120, Math.max(30, tp.duration || 45));
 
-        const task = await Task.create({
-          userId: req.user._id,
-          subject,
-          topic: tp.name || 'Study Topic',
-          description: tp.description || '',
-          scheduledDate: isoDate,
-          scheduledTime: preferredTime,
-          durationMins: optimalDuration || dur,
-          difficulty: diff,
-          priorityWeight,
-          masteryScore: 30,
-          status: 'pending',
-          missedCount: 0,
-          predictedRisk,
-          optimalDuration,
-          cluster: 'Needs Practice'
-        });
+            const { priorityWeight, predictedRisk, optimalDuration } = calculatePriorityWeight({
+              difficulty: diff,
+              targetDate: isoDate,
+              masteryScore: 30,
+              missedCount: 0
+            });
 
-        createdTasks.push(task);
-        dayOffset++;
-      }
+            const task = await Task.create({
+              userId: req.user._id,
+              subject,
+              topic: tp.name || 'Study Topic',
+              description: tp.description || '',
+              scheduledDate: isoDate,
+              scheduledTime: preferredTime,
+              durationMins: optimalDuration || dur,
+              difficulty: diff,
+              priorityWeight,
+              masteryScore: 30,
+              status: 'pending',
+              missedCount: 0,
+              predictedRisk,
+              optimalDuration,
+              cluster: 'Needs Practice'
+            }, { session: mongoSession });
+
+            createdTasks.push(task);
+            dayOffset++;
+          }
+        }
+      });
+    } finally {
+      await mongoSession.endSession();
     }
 
     return res.json({
@@ -189,9 +239,19 @@ router.get('/tasks', async (req, res) => {
 // POST /api/plan/tasks (Manual Add)
 router.post('/tasks', async (req, res) => {
   try {
-    const { subject, topic, scheduledDate, scheduledTime, durationMins, difficulty } = req.body;
-    if (!subject || !topic || !scheduledDate) {
+    const { subject, topic, scheduledDate, scheduledTime, durationMins, difficulty } = req.body || {};
+    if (!isNonEmptyString(subject, 100) || !isNonEmptyString(topic, 200) ||
+      !isValidDate(scheduledDate)) {
       return res.status(400).json({ error: 'Subject, topic, and scheduledDate are required.' });
+    }
+    if (scheduledTime && !isValidTime(scheduledTime)) {
+      return res.status(400).json({ error: 'Scheduled time must use HH:mm format.' });
+    }
+    if (durationMins !== undefined && !isIntegerInRange(durationMins, 15, 180)) {
+      return res.status(400).json({ error: 'Duration must be an integer from 15 to 180 minutes.' });
+    }
+    if (difficulty !== undefined && !isIntegerInRange(difficulty, 1, 5)) {
+      return res.status(400).json({ error: 'Difficulty must be an integer from 1 to 5.' });
     }
 
     const diff = Math.min(5, Math.max(1, parseInt(difficulty, 10) || 3));
@@ -231,10 +291,29 @@ router.post('/tasks', async (req, res) => {
 // PATCH /api/plan/tasks/:id (Update task)
 router.patch('/tasks/:id', async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid task ID.' });
+    }
+    const updates = req.body || {};
+    if (updates.status !== undefined && !['pending', 'completed', 'missed'].includes(updates.status)) {
+      return res.status(400).json({ error: 'Invalid task status.' });
+    }
+    if (updates.scheduledDate !== undefined && !isValidDate(updates.scheduledDate)) {
+      return res.status(400).json({ error: 'Invalid scheduled date.' });
+    }
+    if (updates.scheduledTime !== undefined && !isValidTime(updates.scheduledTime)) {
+      return res.status(400).json({ error: 'Scheduled time must use HH:mm format.' });
+    }
+    if (updates.durationMins !== undefined && !isIntegerInRange(updates.durationMins, 15, 180)) {
+      return res.status(400).json({ error: 'Duration must be an integer from 15 to 180 minutes.' });
+    }
+    if (updates.masteryScore !== undefined && !isIntegerInRange(updates.masteryScore, 0, 100)) {
+      return res.status(400).json({ error: 'Mastery score must be an integer from 0 to 100.' });
+    }
+
     const task = await Task.findOne({ _id: req.params.id, userId: req.user._id });
     if (!task) return res.status(404).json({ error: 'Task not found.' });
 
-    const updates = req.body;
     if (updates.status) task.status = updates.status;
     if (updates.scheduledDate) task.scheduledDate = updates.scheduledDate;
     if (updates.scheduledTime) task.scheduledTime = updates.scheduledTime;
@@ -266,6 +345,9 @@ router.patch('/tasks/:id', async (req, res) => {
 // POST /api/plan/tasks/:id/missed (Adaptive reschedule)
 router.post('/tasks/:id/missed', async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid task ID.' });
+    }
     const task = await Task.findOne({ _id: req.params.id, userId: req.user._id });
     if (!task) return res.status(404).json({ error: 'Task not found.' });
 

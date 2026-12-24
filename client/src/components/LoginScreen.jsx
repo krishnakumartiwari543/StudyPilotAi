@@ -3,7 +3,7 @@ import { AuthService } from '../services/api';
 import { Sun, Moon } from 'lucide-react';
 
 export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
-  const [view, setView] = useState('login'); // 'login' | 'register' | 'forgot'
+  const [view, setView] = useState('login'); // 'login' | 'register'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   
@@ -11,10 +11,6 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
-
-  // Forgot password state
-  const [forgotUsername, setForgotUsername] = useState('');
-  const [forgotNewPassword, setForgotNewPassword] = useState('');
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -46,26 +42,6 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
     onLoginSuccess(res);
   };
 
-  const handleForgot = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
-    setLoading(true);
-    const res = await AuthService.forgotPassword(forgotUsername, forgotNewPassword);
-    setLoading(false);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    setSuccess(res.message || 'Password reset successfully!');
-    setTimeout(() => {
-      setUsername(forgotUsername);
-      setPassword('');
-      setView('login');
-      setSuccess('');
-    }, 1200);
-  };
-
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-notion-sidebar dark:bg-notion-darkBg">
       <div className="w-full max-w-sm bg-notion-bg dark:bg-notion-darkSidebar border border-notion-border dark:border-notion-darkBorder rounded-2xl shadow-sm p-7 sm:p-8 space-y-6 page-enter">
@@ -74,11 +50,10 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
             S
           </div>
           <h1 className="text-2xl font-bold tracking-tight">
-            {view === 'register' ? 'Create Account' : (view === 'forgot' ? 'Reset Password' : 'Study Pilot AI')}
+            {view === 'register' ? 'Create Account' : 'Study Pilot AI'}
           </h1>
           <p className="text-xs text-notion-muted dark:text-notion-darkMuted">
             {view === 'register' ? 'Sign up to create your personal Study Pilot workspace' :
-             view === 'forgot' ? 'Enter your registered username and pick a new password' :
              'Sign in to access your personalized study workspace'}
           </p>
         </div>
@@ -110,16 +85,7 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
               />
             </div>
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Password</label>
-                <button
-                  type="button"
-                  onClick={() => { setView('forgot'); setError(''); setSuccess(''); }}
-                  className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  Forgot password?
-                </button>
-              </div>
+              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Password</label>
               <input
                 type="password"
                 required
@@ -186,42 +152,6 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
           </form>
         )}
 
-        {/* Forgot Password Form */}
-        {view === 'forgot' && (
-          <form onSubmit={handleForgot} className="space-y-3.5">
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Registered Username</label>
-              <input
-                type="text"
-                required
-                value={forgotUsername}
-                onChange={(e) => setForgotUsername(e.target.value)}
-                placeholder="Enter your username"
-                className="w-full rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-callout/50 dark:bg-notion-darkCallout px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">New Password</label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={forgotNewPassword}
-                onChange={(e) => setForgotNewPassword(e.target.value)}
-                placeholder="New password (min 4 chars)"
-                className="w-full rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-callout/50 dark:bg-notion-darkCallout px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
-            >
-              {loading ? 'Resetting password...' : 'Reset Password'}
-            </button>
-          </form>
-        )}
-
         <div className="pt-2 border-t border-notion-border dark:border-notion-darkBorder text-center space-y-2">
           {view === 'login' ? (
             <div className="text-xs text-notion-muted dark:text-notion-darkMuted">
@@ -236,7 +166,7 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
             </div>
           ) : (
             <div className="text-xs text-notion-muted dark:text-notion-darkMuted">
-              {view === 'register' ? 'Already have an account? ' : 'Remember your password? '}
+              {view === 'register' ? 'Already have an account? ' : ''}
               <button
                 type="button"
                 onClick={() => { setView('login'); setError(''); setSuccess(''); }}

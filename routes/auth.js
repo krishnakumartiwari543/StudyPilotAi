@@ -3,14 +3,19 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const authMiddleware = require('../middleware/auth');
+const {
+  isNonEmptyString,
+  isOptionalString
+} = require('../utils/validation');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'studypilot_super_secret_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
+    const { username, password } = req.body || {};
+    if (!isNonEmptyString(username, 50) || !isNonEmptyString(password, 200)) {
       return res.status(400).json({ error: 'Username and password are required.' });
     }
 
@@ -50,8 +55,9 @@ router.post('/login', async (req, res) => {
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
-    const { username, password, name } = req.body;
-    if (!username || !password) {
+    const { username, password, name } = req.body || {};
+    if (!isNonEmptyString(username, 50) || !isNonEmptyString(password, 200) ||
+      !isOptionalString(name, 100)) {
       return res.status(400).json({ error: 'Username and password are required.' });
     }
 
@@ -89,23 +95,22 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// POST /api/auth/forgot-password (Reset Password)
-router.post('/forgot-password', async (req, res) => {
+// POST /api/auth/change-password
+router.post('/change-password', authMiddleware, async (req, res) => {
   try {
-    const { username, newPassword } = req.body;
-    if (!username || !newPassword) {
-      return res.status(400).json({ error: 'Username and new password are required.' });
+    const { currentPassword, newPassword } = req.body || {};
+    if (!isNonEmptyString(currentPassword, 200) || !isNonEmptyString(newPassword, 200)) {
+      return res.status(400).json({ error: 'Current password and new password are required.' });
     }
 
     if (newPassword.trim().length < 4) {
       return res.status(400).json({ error: 'Password must be at least 4 characters long.' });
     }
 
-    const cleanUsername = username.trim().toLowerCase();
-    const user = await User.findOne({ username: cleanUsername });
-
-    if (!user) {
-      return res.status(404).json({ error: 'No account found with this username.' });
+    const user = await User.findById(req.user._id);
+    const isMatch = await bcrypt.compare(currentPassword.trim(), user.password);
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
     }
 
     const hashedPassword = await bcrypt.hash(newPassword.trim(), 10);
@@ -114,11 +119,11 @@ router.post('/forgot-password', async (req, res) => {
 
     return res.json({
       ok: true,
-      message: 'Password reset successfully! You can now sign in with your new password.'
+      message: 'Password changed successfully.'
     });
   } catch (err) {
-    console.error('Forgot password error:', err);
-    return res.status(500).json({ error: 'Server error while resetting password.' });
+    console.error('Change password error:', err);
+    return res.status(500).json({ error: 'Server error while changing password.' });
   }
 });
 
