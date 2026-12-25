@@ -26,3 +26,6 @@ Thumbs.db
 # ML workspace
 ml_service/.venv/
 ml_service/data/
+
+__pycache__/
+*.pyc
