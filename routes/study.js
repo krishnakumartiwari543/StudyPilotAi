@@ -5,10 +5,12 @@ const pdfParse = require('pdf-parse');
 const Task = require('../models/Task');
 const QuizAttempt = require('../models/QuizAttempt');
 const QuizSession = require('../models/QuizSession');
+const TopicMasteryResult = require('../models/TopicMasteryResult');
 const authMiddleware = require('../middleware/auth');
 const { generateGeminiContent } = require('../services/geminiService');
 const { getRevisionSchedule, calculatePriorityWeight } = require('../services/adaptiveEngine');
 const mlEngine = require('../services/mlModel');
+const { predictTopicMastery } = require('../services/topicMasteryService');
 const { aiLimiter } = require('../middleware/rateLimit');
 const {
   isNonEmptyString,
@@ -35,6 +37,70 @@ const upload = multer({
     callback(null, true);
   }
 });
+
+function topicKey(topic) {
+  return topic.trim().toLowerCase();
+}
+
+async function saveTopicMasteryHistory({
+  attempt,
+  session,
+  answersLog,
+  userId
+}) {
+  const createdAt = new Date();
+  const normalizedTopic = topicKey(session.topic);
+  const operations = session.questions.map((question, questionIndex) => ({
+    updateOne: {
+      filter: {
+        attemptId: attempt._id,
+        questionIndex
+      },
+      update: {
+        $setOnInsert: {
+          userId,
+          attemptId: attempt._id,
+          sessionId: session._id,
+          topic: session.topic,
+          topicKey: normalizedTopic,
+          subject: session.subject,
+          questionIndex,
+          correct: answersLog[questionIndex] === question.correctIndex,
+          answerIndex: answersLog[questionIndex],
+          correctIndex: question.correctIndex,
+          subtopic: question.subtopic || '',
+          createdAt
+        }
+      },
+      upsert: true
+    }
+  }));
+
+  await TopicMasteryResult.bulkWrite(operations, { ordered: false });
+  const history = await TopicMasteryResult.find({
+    userId,
+    topicKey: normalizedTopic
+  })
+    .sort({ createdAt: 1, questionIndex: 1 })
+    .select('correct')
+    .lean();
+
+  const prediction = await predictTopicMastery(history.map(result => result.correct));
+  if (prediction?.status === 'ok') {
+    attempt.topicMastery = prediction.masteryScore;
+    attempt.topicMasteryStatus = 'ok';
+    attempt.topicMasteryModelVersion = prediction.modelVersion;
+  } else if (prediction?.status === 'not_enough_data') {
+    attempt.topicMastery = null;
+    attempt.topicMasteryStatus = 'not_enough_data';
+    attempt.topicMasteryModelVersion = prediction.modelVersion;
+  } else {
+    attempt.topicMastery = null;
+    attempt.topicMasteryStatus = 'unavailable';
+    attempt.topicMasteryModelVersion = null;
+  }
+  await attempt.save();
+}
 
 function handleUpload(req, res, next) {
   upload.single('file')(req, res, (err) => {
@@ -277,7 +343,8 @@ router.post('/quiz/submit', async (req, res) => {
         totalQuestions: session.questions.length,
         percentage,
         weakSubtopics,
-        questions: session.questions
+        questions: session.questions,
+        answersLog
       });
     } catch (err) {
       if (err?.code === 11000) {
@@ -311,6 +378,13 @@ router.post('/quiz/submit', async (req, res) => {
 
     session.submittedAt = new Date();
     await session.save();
+
+    await saveTopicMasteryHistory({
+      attempt,
+      session,
+      answersLog,
+      userId: req.user._id
+    });
 
     // Match or create Task to update masteryScore
     let matchedTask = null;
@@ -355,12 +429,12 @@ router.post('/quiz/submit', async (req, res) => {
     // If score < 60%, auto-schedule revision session on Calendar for tomorrow
     if (percentage < 60) {
       const { revisionDate, revisionTime } = getRevisionSchedule();
-      const subjectName = matchedTask ? matchedTask.subject : (subject || 'General');
+      const subjectName = matchedTask ? matchedTask.subject : session.subject;
 
       revisionTask = await Task.create({
         userId: req.user._id,
         subject: subjectName,
-        topic: `Revision: ${topic}`,
+        topic: `Revision: ${session.topic}`,
         description: `Auto-scheduled spaced repetition revision (scored ${percentage}% on previous quiz). Focus on: ${weakSubtopics.join(', ') || topic}.`,
         scheduledDate: revisionDate,
         scheduledTime: revisionTime,

@@ -45,6 +45,25 @@ const quizAttemptSchema = new mongoose.Schema({
     type: Array,
     default: []
   },
+  answersLog: {
+    type: [Number],
+    default: []
+  },
+  topicMastery: {
+    type: Number,
+    min: 0,
+    max: 100,
+    default: null
+  },
+  topicMasteryStatus: {
+    type: String,
+    enum: ['ok', 'not_enough_data', 'unavailable'],
+    default: 'unavailable'
+  },
+  topicMasteryModelVersion: {
+    type: String,
+    default: null
+  },
   createdAt: {
     type: Date,
     default: Date.now,

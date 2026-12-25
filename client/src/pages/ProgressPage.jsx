@@ -12,6 +12,7 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
   const avgQuiz = report?.avgQuizScore ?? 70;
   const weakTopics = report?.weakTopics || [];
   const subjectProgress = report?.subjectProgress || [];
+  const topicMastery = report?.topicMastery || [];
   const recommendations = report?.recommendations || '';
   const trendData = report?.trendData || [];
 
@@ -162,6 +163,43 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Topic Mastery */}
+      <div className="space-y-3">
+        <h2 className="text-base font-semibold border-b border-notion-border dark:border-notion-darkBorder pb-2">
+          Topic Mastery
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {topicMastery.map((topic) => (
+            <div
+              key={`${topic.subject}-${topic.topic}`}
+              className="p-4 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold">{topic.topic}</div>
+                  <div className="text-xs text-notion-muted">{topic.subject}</div>
+                </div>
+                <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
+                  {topic.status === 'ok'
+                    ? `${topic.masteryScore}%`
+                    : topic.status === 'not_updated'
+                      ? `${topic.masteryScore}% · Not updated`
+                      : 'Not enough data'}
+                </span>
+              </div>
+              {(topic.status === 'ok' || topic.status === 'not_updated') && topic.modelVersion && (
+                <div className="text-[10px] text-notion-muted mt-2">
+                  Model: {topic.modelVersion}
+                </div>
+              )}
+            </div>
+          ))}
+          {topicMastery.length === 0 && (
+            <div className="text-xs text-notion-muted">No topics available yet.</div>
+          )}
         </div>
       </div>
 

@@ -35,6 +35,8 @@ The requirements are pinned to the tested versions:
 - scikit-learn==1.9.1
 - scipy==1.18.1
 - joblib==1.6.0
+- fastapi==0.115.12
+- uvicorn[standard]==0.34.2
 
 ## What the model does
 
@@ -92,6 +94,39 @@ updates a mastery probability from earlier answers and fits its parameters
 only on training sequences.
 
 ## Run
+
+Start the topic mastery API from the repository root:
+
+```powershell
+cd ml_service
+.venv/Scripts/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+The service exposes:
+
+- `GET /health` - confirms the model bundle loaded
+- `POST /predict` - accepts `{"history":[true,false,...]}` and returns a
+  mastery score plus model version
+
+An empty history returns `status: "not_enough_data"` without a made-up
+score.
+
+Start the other services in separate terminals from the repository root:
+
+```powershell
+npm install
+npm start
+```
+
+```powershell
+cd client
+npm install
+npm run dev
+```
+
+Express uses `ML_SERVICE_URL` when set and otherwise calls
+`http://127.0.0.1:8000`. Prediction failures are non-fatal: quiz submission
+and progress reporting continue without a mastery score.
 
 Test on 50 students first, keeping each selected student's full history:
 

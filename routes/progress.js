@@ -4,9 +4,12 @@ const Task = require('../models/Task');
 const QuizAttempt = require('../models/QuizAttempt');
 const authMiddleware = require('../middleware/auth');
 const mlEngine = require('../services/mlModel');
-const { generateGeminiContent } = require('../services/geminiService');
 
 router.use(authMiddleware);
+
+function topicKey(topic) {
+  return (topic || '').trim().toLowerCase();
+}
 
 // GET /api/progress/report
 router.get('/report', async (req, res) => {
@@ -49,6 +52,59 @@ router.get('/report', async (req, res) => {
       };
     });
 
+    const topicMap = new Map();
+    tasks.forEach(task => {
+      const key = topicKey(task.topic);
+      if (!topicMap.has(key)) {
+        topicMap.set(key, {
+          topic: task.topic,
+          subject: task.subject || 'General',
+          latestAttempt: null,
+          lastSavedMastery: null
+        });
+      }
+    });
+    quizAttempts.forEach(attempt => {
+      const key = topicKey(attempt.topic);
+      const existing = topicMap.get(key);
+      const hasSavedMastery = attempt.topicMasteryStatus === 'ok'
+        && Number.isFinite(attempt.topicMastery);
+      topicMap.set(key, {
+        topic: existing?.topic || attempt.topic,
+        subject: existing?.subject || attempt.subject || 'General',
+        latestAttempt: attempt,
+        lastSavedMastery: hasSavedMastery
+          ? {
+              masteryScore: attempt.topicMastery,
+              modelVersion: attempt.topicMasteryModelVersion
+            }
+          : existing?.lastSavedMastery || null
+      });
+    });
+    const topicMastery = Array.from(topicMap.values()).map(({
+      topic,
+      subject,
+      latestAttempt,
+      lastSavedMastery
+    }) => {
+      const hasScore = latestAttempt?.topicMasteryStatus === 'ok'
+        && Number.isFinite(latestAttempt.topicMastery);
+      const status = hasScore
+        ? 'ok'
+        : (lastSavedMastery ? 'not_updated' : 'not_enough_data');
+      return {
+        topic,
+        subject,
+        masteryScore: hasScore
+          ? latestAttempt.topicMastery
+          : (lastSavedMastery?.masteryScore ?? null),
+        status,
+        modelVersion: hasScore
+          ? latestAttempt.topicMasteryModelVersion
+          : (lastSavedMastery?.modelVersion ?? null)
+      };
+    });
+
     // 4. ML Clustering & Weak Topics List
     const plainTasks = tasks.map(t => t.toObject());
     const clusteredTasks = mlEngine.clusterTopics(plainTasks);
@@ -67,21 +123,10 @@ router.get('/report', async (req, res) => {
     // 6. Proactive Check-in Prompt Target
     const weakest = weakTopics[0] || (tasks.length ? tasks[0] : null);
 
-    // 7. AI-Generated Personalized Recommendations
+    // 7. Personalized Recommendations
     let aiRecommendations = '';
     if (weakTopics.length > 0) {
-      try {
-        const topWeakNames = weakTopics.slice(0, 3).map(w => `${w.topic} (${w.subject}, mastery ${w.masteryScore}%, ML Risk: ${w.predictedRisk}%)`).join('; ');
-        const prompt = `Based on a student's study performance:
-Weak topics & ML risk: ${topWeakNames}
-Overall completion: ${completionPercentage}%
-Avg Quiz Score: ${avgQuizScore}%
-Give 3 bullet points with tactical, high-impact study recommendations to ace exams. Keep it concise.`;
-
-        aiRecommendations = await generateGeminiContent({ prompt });
-      } catch (err) {
-        aiRecommendations = `Focus immediate revision on: ${weakTopics.slice(0, 2).map(w => w.topic).join(' and ')}. Take conceptual quizzes in the Study tab to boost your score above 75%.`;
-      }
+      aiRecommendations = `Focus immediate revision on: ${weakTopics.slice(0, 2).map(w => w.topic).join(' and ')}. Take conceptual quizzes in the Study tab to boost your score above 75%.`;
     } else {
       aiRecommendations = 'Great performance! All topics are in good standing. Keep practicing flash quizzes and consistent daily sessions.';
     }
@@ -93,6 +138,7 @@ Give 3 bullet points with tactical, high-impact study recommendations to ace exa
       totalTasks,
       completedTasks,
       subjectProgress,
+      topicMastery,
       weakTopics,
       trendData,
       checkinTopic: weakest ? { id: weakest._id, topic: weakest.topic, subject: weakest.subject, mastery: weakest.masteryScore } : null,
