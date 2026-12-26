@@ -29,3 +29,12 @@ ml_service/data/
 
 __pycache__/
 *.pyc
+
+.env
+.env.local
+node_modules/
+.venv/
+ml_service/data/
+__pycache__/
+*.pyc
+*.log
