@@ -6,7 +6,8 @@ const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 const {
   isNonEmptyString,
-  isOptionalString
+  isOptionalString,
+  isValidEmail
 } = require('../utils/validation');
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -14,25 +15,25 @@ const JWT_SECRET = process.env.JWT_SECRET;
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
-    const { username, password } = req.body || {};
-    if (!isNonEmptyString(username, 50) || !isNonEmptyString(password, 200)) {
-      return res.status(400).json({ error: 'Username and password are required.' });
+    const { email, password } = req.body || {};
+    if (!isValidEmail(email) || !isNonEmptyString(password, 200)) {
+      return res.status(400).json({ error: 'A valid email and password are required.' });
     }
 
-    const cleanUsername = username.trim().toLowerCase();
-    const user = await User.findOne({ username: cleanUsername });
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail });
 
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid username or password.' });
+    if (!user || !user.password) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const isMatch = await bcrypt.compare(password.trim(), user.password);
     if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid username or password.' });
+      return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const token = jwt.sign(
-      { userId: user._id, username: user.username },
+      { userId: user._id, email: user.email },
       JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -42,7 +43,7 @@ router.post('/login', async (req, res) => {
       token,
       user: {
         id: user._id,
-        username: user.username,
+        email: user.email,
         name: user.name
       }
     });
@@ -55,27 +56,27 @@ router.post('/login', async (req, res) => {
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
-    const { username, password, name } = req.body || {};
-    if (!isNonEmptyString(username, 50) || !isNonEmptyString(password, 200) ||
+    const { email, password, name } = req.body || {};
+    if (!isValidEmail(email) || !isNonEmptyString(password, 200) ||
       !isOptionalString(name, 100)) {
-      return res.status(400).json({ error: 'Username and password are required.' });
+      return res.status(400).json({ error: 'A valid email and password are required.' });
     }
 
-    const cleanUsername = username.trim().toLowerCase();
-    const existing = await User.findOne({ username: cleanUsername });
+    const cleanEmail = email.trim().toLowerCase();
+    const existing = await User.findOne({ email: cleanEmail });
     if (existing) {
-      return res.status(400).json({ error: 'Username is already taken.' });
+      return res.status(400).json({ error: 'Email is already registered.' });
     }
 
     const hashedPassword = await bcrypt.hash(password.trim(), 10);
     const user = await User.create({
-      username: cleanUsername,
+      email: cleanEmail,
       password: hashedPassword,
-      name: name?.trim() || cleanUsername
+      name: name?.trim() || cleanEmail
     });
 
     const token = jwt.sign(
-      { userId: user._id, username: user.username },
+      { userId: user._id, email: user.email },
       JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -85,11 +86,14 @@ router.post('/register', async (req, res) => {
       token,
       user: {
         id: user._id,
-        username: user.username,
+        email: user.email,
         name: user.name
       }
     });
   } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(400).json({ error: 'Email is already registered.' });
+    }
     console.error('Register error:', err);
     return res.status(500).json({ error: 'Server error during registration.' });
   }

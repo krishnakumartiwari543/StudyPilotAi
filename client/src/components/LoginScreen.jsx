@@ -4,12 +4,12 @@ import { Sun, Moon } from 'lucide-react';
 
 export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
   const [view, setView] = useState('login'); // 'login' | 'register'
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   
   // Register state
   const [regName, setRegName] = useState('');
-  const [regUsername, setRegUsername] = useState('');
+  const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
   const [error, setError] = useState('');
@@ -20,7 +20,7 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const res = await AuthService.login(username, password);
+    const res = await AuthService.login(email, password);
     setLoading(false);
     if (!res.ok) {
       setError(res.error);
@@ -33,7 +33,7 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const res = await AuthService.register(regName, regUsername, regPassword);
+    const res = await AuthService.register(regName, regEmail, regPassword);
     setLoading(false);
     if (!res.ok) {
       setError(res.error);
@@ -74,13 +74,13 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
         {view === 'login' && (
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Username</label>
+              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Email</label>
               <input
-                type="text"
+                type="email"
                 required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
                 className="w-full rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-callout/50 dark:bg-notion-darkCallout px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
               />
             </div>
@@ -120,13 +120,13 @@ export default function LoginScreen({ onLoginSuccess, isDark, onToggleTheme }) {
               />
             </div>
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Username</label>
+              <label className="block text-xs font-medium text-notion-muted dark:text-notion-darkMuted">Email</label>
               <input
-                type="text"
+                type="email"
                 required
-                value={regUsername}
-                onChange={(e) => setRegUsername(e.target.value)}
-                placeholder="Pick a username"
+                value={regEmail}
+                onChange={(e) => setRegEmail(e.target.value)}
+                placeholder="you@example.com"
                 className="w-full rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-callout/50 dark:bg-notion-darkCallout px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
               />
             </div>

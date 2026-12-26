@@ -197,7 +197,7 @@ router.post('/quiz', aiLimiter, async (req, res) => {
     if (!isOptionalString(notesContext, 10000)) {
       return res.status(400).json({ error: 'Notes context must be a string.' });
     }
-    if (taskId !== undefined && !isValidObjectId(taskId)) {
+    if (taskId !== undefined && taskId !== null && !isValidObjectId(taskId)) {
       return res.status(400).json({ error: 'Invalid task ID.' });
     }
 

@@ -9,7 +9,7 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
   const overallPct = report?.completionPercentage ?? 0;
   const completedTasks = report?.completedTasks ?? 0;
   const totalTasks = report?.totalTasks ?? 0;
-  const avgQuiz = report?.avgQuizScore ?? 70;
+  const avgQuiz = report?.avgQuizScore ?? 0;
   const weakTopics = report?.weakTopics || [];
   const subjectProgress = report?.subjectProgress || [];
   const topicMastery = report?.topicMastery || [];
@@ -21,10 +21,10 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
 
   // Trend Line Chart
   const lineChartData = {
-    labels: trendData.length ? trendData.map(h => (h.topic || '').slice(0, 14)) : ['Quiz 1', 'Quiz 2', 'Quiz 3'],
+    labels: trendData.map(h => (h.topic || '').slice(0, 14)),
     datasets: [{
       label: 'Quiz Score (%)',
-      data: trendData.length ? trendData.map(h => h.score) : [50, 70, 85],
+      data: trendData.map(h => h.score),
       borderColor: '#2563EB',
       backgroundColor: 'rgba(37, 99, 235, 0.12)',
       fill: true,
@@ -45,13 +45,11 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
 
   // Subject Mastery Bar Chart
   const barChartData = {
-    labels: subjectProgress.length ? subjectProgress.map(s => s.subject.slice(0, 14)) : ['Subjects'],
+    labels: subjectProgress.map(s => s.subject.slice(0, 14)),
     datasets: [{
       label: 'Progress (%)',
-      data: subjectProgress.length ? subjectProgress.map(s => s.completionPercentage) : [0],
-      backgroundColor: subjectProgress.length 
-        ? subjectProgress.map(s => s.completionPercentage < 50 ? '#EF4444' : (s.completionPercentage < 75 ? '#F59E0B' : '#10B981'))
-        : ['#10B981'],
+      data: subjectProgress.map(s => s.completionPercentage),
+      backgroundColor: subjectProgress.map(s => s.completionPercentage < 50 ? '#EF4444' : (s.completionPercentage < 75 ? '#F59E0B' : '#10B981')),
       borderRadius: 6
     }]
   };
@@ -124,16 +122,34 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
         <div className="p-5 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg">
           <h3 className="text-sm font-semibold mb-1">Quiz Score Trend</h3>
           <p className="text-[11px] text-notion-muted mb-4">Your recent quiz scores over time (retrieved from MongoDB).</p>
-          <div className="h-60 relative">
-            <Line data={lineChartData} options={lineChartOptions} />
-          </div>
+          {trendData.length > 0 ? (
+            <div className="h-60 relative">
+              <Line data={lineChartData} options={lineChartOptions} />
+            </div>
+          ) : (
+            <div className="h-60 flex items-center justify-center text-center p-5 rounded-lg border border-dashed border-notion-border dark:border-notion-darkBorder">
+              <div>
+                <p className="text-sm font-semibold">No quiz scores yet</p>
+                <p className="text-xs text-notion-muted mt-1">Take a quiz to start your score trend.</p>
+              </div>
+            </div>
+          )}
         </div>
         <div className="p-5 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg">
           <h3 className="text-sm font-semibold mb-1">Subject Progress Breakdown</h3>
           <p className="text-[11px] text-notion-muted mb-4">Calculated mastery across subjects.</p>
-          <div className="h-60 relative">
-            <Bar data={barChartData} options={barChartOptions} />
-          </div>
+          {subjectProgress.length > 0 ? (
+            <div className="h-60 relative">
+              <Bar data={barChartData} options={barChartOptions} />
+            </div>
+          ) : (
+            <div className="h-60 flex items-center justify-center text-center p-5 rounded-lg border border-dashed border-notion-border dark:border-notion-darkBorder">
+              <div>
+                <p className="text-sm font-semibold">No subject progress yet</p>
+                <p className="text-xs text-notion-muted mt-1">Take a quiz to see mastery by subject.</p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -143,7 +159,12 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
           Subject Progress Bars
         </h2>
         <div className="space-y-3">
-          {subjectProgress.map((sp) => (
+          {subjectProgress.length === 0 ? (
+            <div className="p-5 rounded-xl border border-dashed border-notion-border dark:border-notion-darkBorder text-center">
+              <p className="text-sm font-semibold">No subject progress yet</p>
+              <p className="text-xs text-notion-muted mt-1">Take a quiz to see mastery by subject.</p>
+            </div>
+          ) : subjectProgress.map((sp) => (
             <div
               key={sp.subject}
               className="p-4 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg space-y-2.5"
@@ -187,7 +208,7 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
                     ? `${topic.masteryScore}%`
                     : topic.status === 'not_updated'
                       ? `${topic.masteryScore}% · Not updated`
-                      : 'Not enough data'}
+                      : 'Take a quiz to see mastery'}
                 </span>
               </div>
               {(topic.status === 'ok' || topic.status === 'not_updated') && topic.modelVersion && (
@@ -198,7 +219,16 @@ export default function ProgressPage({ report, onOpenCheckin, onNavigateStudy, i
             </div>
           ))}
           {topicMastery.length === 0 && (
-            <div className="text-xs text-notion-muted">No topics available yet.</div>
+            <div className="md:col-span-2 p-5 rounded-xl border border-dashed border-notion-border dark:border-notion-darkBorder text-center">
+              <p className="text-sm font-semibold">No topic mastery yet</p>
+              <p className="text-xs text-notion-muted mt-1">Take a quiz to see mastery for your topics.</p>
+              <button
+                onClick={() => onNavigateStudy('', true)}
+                className="mt-3 px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Take a quiz
+              </button>
+            </div>
           )}
         </div>
       </div>

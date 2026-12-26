@@ -29,6 +29,7 @@ export default function StudyPage({
   const [uploadedFile, setUploadedFile] = useState(null);
   const [generatedNotes, setGeneratedNotes] = useState(null);
   const [loadingNotes, setLoadingNotes] = useState(false);
+  const [notesError, setNotesError] = useState('');
 
   // Quiz State
   const [quizState, setQuizState] = useState({
@@ -45,6 +46,7 @@ export default function StudyPage({
     submissionId: null,
     answerReview: [],
     submissionError: '',
+    generationError: '',
     submitting: false,
     loading: false
   });
@@ -71,6 +73,7 @@ export default function StudyPage({
     }
 
     setLoadingNotes(true);
+    setNotesError('');
     try {
       const formData = new FormData();
       if (query) formData.append('topic', query);
@@ -89,6 +92,7 @@ export default function StudyPage({
         });
       }
     } catch (err) {
+      setNotesError(err.message || 'Study notes could not be generated.');
       onToast(err.message, 'error');
     } finally {
       setLoadingNotes(false);
@@ -111,14 +115,19 @@ export default function StudyPage({
       submissionId: createSubmissionId(),
       answerReview: [],
       submissionError: '',
+      generationError: '',
       submitting: false,
       loading: true
     });
 
     try {
+      const requestBody = { topic: topicTitle, notesContext };
+      if (taskId !== undefined && taskId !== null) {
+        requestBody.taskId = taskId;
+      }
       const data = await Api.request('/api/study/quiz', {
         method: 'POST',
-        body: JSON.stringify({ topic: topicTitle, notesContext, taskId })
+        body: JSON.stringify(requestBody)
       });
 
       if (data.ok && Array.isArray(data.questions) && data.questions.length > 0) {
@@ -128,10 +137,20 @@ export default function StudyPage({
           sessionId: data.sessionId,
           loading: false
         }));
+      } else {
+        setQuizState(prev => ({
+          ...prev,
+          loading: false,
+          generationError: 'The quiz service did not return any questions. Please try again.'
+        }));
       }
     } catch (err) {
       onToast('Failed to generate quiz: ' + err.message, 'error');
-      setQuizState(prev => ({ ...prev, loading: false }));
+      setQuizState(prev => ({
+        ...prev,
+        loading: false,
+        generationError: err.message || 'The quiz could not be generated.'
+      }));
     }
   };
 
@@ -216,6 +235,12 @@ export default function StudyPage({
             Ask any topic, upload photos or documents for Gemini to read & explain, then test yourself with an instant Quiz.
           </p>
         </div>
+
+        {notesError && (
+          <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 text-xs text-rose-800 dark:text-rose-300" role="alert">
+            {notesError}
+          </div>
+        )}
 
         <div className="inline-flex p-1 rounded-lg bg-notion-callout dark:bg-notion-darkCallout border border-notion-border dark:border-notion-darkBorder self-start sm:self-auto shrink-0">
           <button
@@ -365,17 +390,29 @@ export default function StudyPage({
             /* Quick Topics from Plan */
             <div className="space-y-2.5">
               <div className="text-xs font-semibold text-notion-muted">Quick Topics from Your Plan:</div>
-              <div className="flex flex-wrap gap-2">
-                {tasks.slice(0, 8).map(t => (
+              {tasks.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {tasks.slice(0, 8).map(t => (
+                    <button
+                      key={t._id}
+                      onClick={() => { setTopicQuery(t.topic); handleGenerateNotes(t.topic); }}
+                      className="px-3 py-1.5 rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg hover:bg-notion-callout dark:hover:bg-notion-darkCallout text-xs font-medium transition-colors"
+                    >
+                      {t.topic}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-lg border border-dashed border-notion-border dark:border-notion-darkBorder text-center">
+                  <p className="text-xs text-notion-muted">No topics in your plan yet. Add one to start learning.</p>
                   <button
-                    key={t._id}
-                    onClick={() => { setTopicQuery(t.topic); handleGenerateNotes(t.topic); }}
-                    className="px-3 py-1.5 rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg hover:bg-notion-callout dark:hover:bg-notion-darkCallout text-xs font-medium transition-colors"
+                    onClick={() => onNavigate('plan')}
+                    className="mt-2 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
-                    {t.topic}
+                    Create a Study Plan →
                   </button>
-                ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -390,6 +427,30 @@ export default function StudyPage({
               <div className="text-sm font-semibold">Generating 5-Question Quiz for "{quizState.topicTitle}"...</div>
               <p className="text-xs text-notion-muted">Calling Gemini API to tailor conceptual MCQs from your material.</p>
             </div>
+          ) : quizState.generationError ? (
+            <div className="p-6 sm:p-8 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 text-center space-y-3" role="alert">
+              <div className="text-3xl">⚠️</div>
+              <h2 className="text-sm font-semibold">Could not generate a quiz</h2>
+              <p className="text-xs text-notion-muted">{quizState.generationError}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  onClick={() => handleStartQuiz(quizState.topicTitle, quizState.taskId)}
+                  className="px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                >
+                  Retry
+                </button>
+                <button
+                  onClick={() => setQuizState(prev => ({
+                    ...prev,
+                    taskId: null,
+                    generationError: ''
+                  }))}
+                  className="px-4 py-2 rounded-md border border-notion-border dark:border-notion-darkBorder text-xs font-semibold"
+                >
+                  Choose Another Topic
+                </button>
+              </div>
+            </div>
           ) : quizState.questions.length === 0 ? (
             <div className="p-6 sm:p-8 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-callout/40 dark:bg-notion-darkCallout/40 space-y-5">
               <div className="text-center space-y-1.5">
@@ -399,28 +460,40 @@ export default function StudyPage({
                   Select any topic below (or generate notes in "Learn & Upload" and click "Start Quiz on This Topic"). Scores automatically save to MongoDB & update your Progress Report.
                 </p>
               </div>
-              <div className="max-w-md mx-auto flex flex-col sm:flex-row gap-2">
-                <select
-                  id="quiz-topic-select"
-                  className="flex-1 rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg px-3 py-2 text-xs font-medium"
-                >
-                  {tasks.map(t => (
-                    <option key={t._id} value={t._id} data-name={t.topic}>
-                      {t.subject} — {t.topic}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => {
-                    const sel = document.getElementById('quiz-topic-select');
-                    const opt = sel.options[sel.selectedIndex];
-                    handleStartQuiz(opt.dataset.name, sel.value);
-                  }}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0"
-                >
-                  Start 5-Q Quiz
-                </button>
-              </div>
+              {tasks.length > 0 ? (
+                <div className="max-w-md mx-auto flex flex-col sm:flex-row gap-2">
+                  <select
+                    id="quiz-topic-select"
+                    className="flex-1 rounded-lg border border-notion-border dark:border-notion-darkBorder bg-notion-bg dark:bg-notion-darkBg px-3 py-2 text-xs font-medium"
+                  >
+                    {tasks.map(t => (
+                      <option key={t._id} value={t._id} data-name={t.topic}>
+                        {t.subject} — {t.topic}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => {
+                      const sel = document.getElementById('quiz-topic-select');
+                      const opt = sel.options[sel.selectedIndex];
+                      handleStartQuiz(opt.dataset.name, sel.value);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0"
+                  >
+                    Start 5-Q Quiz
+                  </button>
+                </div>
+              ) : (
+                <div className="max-w-md mx-auto p-4 rounded-lg border border-dashed border-notion-border dark:border-notion-darkBorder text-center">
+                  <p className="text-xs text-notion-muted">No topics are available for a quiz yet.</p>
+                  <button
+                    onClick={() => onNavigate('plan')}
+                    className="mt-2 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Add a topic to your plan →
+                  </button>
+                </div>
+              )}
             </div>
           ) : quizState.finished ? (
             <div className="p-6 sm:p-8 rounded-xl border border-notion-border dark:border-notion-darkBorder bg-notion-callout/40 dark:bg-notion-darkCallout/40 text-center space-y-5 page-enter">

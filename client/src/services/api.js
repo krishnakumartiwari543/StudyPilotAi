@@ -50,11 +50,11 @@ export const AuthService = {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(AUTH_USER_KEY);
   },
-  async login(username, password) {
+  async login(email, password) {
     try {
       const data = await Api.request('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ email, password })
       });
       if (data.ok && data.token) {
         localStorage.setItem(AUTH_TOKEN_KEY, data.token);
@@ -66,11 +66,11 @@ export const AuthService = {
       return { ok: false, error: err.message };
     }
   },
-  async register(name, username, password) {
+  async register(name, email, password) {
     try {
       const data = await Api.request('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ name, username, password })
+        body: JSON.stringify({ name, email, password })
       });
       if (data.ok && data.token) {
         localStorage.setItem(AUTH_TOKEN_KEY, data.token);

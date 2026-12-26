@@ -17,6 +17,7 @@ import {
   Info, 
   AlertCircle, 
   Sparkles,
+  Loader2,
   Home as HomeIcon,
   ListTodo,
   BookOpen,
@@ -52,6 +53,8 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [progressReport, setProgressReport] = useState(null);
   const [studyContext, setStudyContext] = useState({ topic: '', taskId: null, subTab: 'learn' });
+  const [initialLoading, setInitialLoading] = useState(Boolean(token));
+  const [initialError, setInitialError] = useState('');
 
   // Notifications & Toasts
   const [notifications, setNotifications] = useState([]);
@@ -85,9 +88,9 @@ export default function App() {
   }, []);
 
   const navigateTo = (route, params = {}) => {
-    if (params.topic) {
+    if (params.topic || params.startQuiz) {
       setStudyContext({
-        topic: params.topic,
+        topic: params.topic || '',
         taskId: params.taskId || null,
         subTab: params.startQuiz ? 'quiz' : 'learn'
       });
@@ -159,21 +162,36 @@ export default function App() {
     }
   }, [token]);
 
-  // Initial Data Load
-  useEffect(() => {
-    let active = true;
-    if (token) {
-      Promise.all([
+  const loadInitialData = useCallback(async () => {
+    if (!token) {
+      setInitialLoading(false);
+      setInitialError('');
+      return;
+    }
+
+    setInitialLoading(true);
+    setInitialError('');
+    try {
+      const [taskRes, repRes] = await Promise.all([
         Api.request('/api/plan/tasks'),
         Api.request('/api/progress/report')
-      ]).then(([taskRes, repRes]) => {
-        if (!active) return;
-        if (taskRes?.ok && Array.isArray(taskRes.tasks)) setTasks(taskRes.tasks);
-        if (repRes?.ok) setProgressReport(repRes);
-      }).catch(err => console.warn('Initial load error:', err));
+      ]);
+      if (taskRes?.ok && Array.isArray(taskRes.tasks)) setTasks(taskRes.tasks);
+      if (repRes?.ok) setProgressReport(repRes);
+      if (!taskRes?.ok || !repRes?.ok) {
+        throw new Error('Some workspace data could not be loaded.');
+      }
+    } catch (err) {
+      setInitialError(err.message || 'Workspace data could not be loaded.');
+    } finally {
+      setInitialLoading(false);
     }
-    return () => { active = false; };
   }, [token]);
+
+  useEffect(() => {
+    const timer = setTimeout(loadInitialData, 0);
+    return () => clearTimeout(timer);
+  }, [loadInitialData]);
 
   // Background Task Reminder Watcher
   const remindedTaskIdsRef = useRef(new Set());
@@ -212,9 +230,10 @@ export default function App() {
   const handleLoginSuccess = (authData) => {
     const userObj = authData?.user || authData;
     const tokenStr = authData?.token || AuthService.getToken();
+    setInitialLoading(true);
     setToken(tokenStr);
     setUser(userObj);
-    showToast(`Welcome back, ${userObj?.name || userObj?.username}!`, 'success');
+    showToast(`Welcome back, ${userObj?.name || userObj?.email}!`, 'success');
   };
 
   const handleLogout = () => {
@@ -359,7 +378,33 @@ export default function App() {
 
         {/* Content View Container */}
         <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8">
-          {currentRoute === 'home' && (
+          {initialLoading ? (
+            <div className="min-h-[55vh] flex items-center justify-center" aria-live="polite">
+              <div className="text-center space-y-3">
+                <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600" />
+                <div>
+                  <h1 className="text-sm font-semibold">Loading your workspace...</h1>
+                  <p className="text-xs text-notion-muted mt-1">Preparing your tasks and progress data.</p>
+                </div>
+              </div>
+            </div>
+          ) : initialError ? (
+            <div className="min-h-[55vh] flex items-center justify-center" role="alert">
+              <div className="max-w-md w-full p-6 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 text-center space-y-3">
+                <AlertCircle className="w-7 h-7 mx-auto text-rose-600 dark:text-rose-400" />
+                <div>
+                  <h1 className="text-sm font-semibold">Could not load your workspace</h1>
+                  <p className="text-xs text-notion-muted mt-1">{initialError}</p>
+                </div>
+                <button
+                  onClick={loadInitialData}
+                  className="px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : currentRoute === 'home' ? (
             <HomePage
               user={user}
               tasks={tasks}
@@ -374,9 +419,7 @@ export default function App() {
               onOpenCheckinModal={() => setCheckinOpen(true)}
               onLogout={handleLogout}
             />
-          )}
-
-          {currentRoute === 'plan' && (
+          ) : currentRoute === 'plan' ? (
             <PlanPage
               modules={modules}
               onRefreshTasks={async () => {
@@ -388,9 +431,7 @@ export default function App() {
               onNavigate={navigateTo}
               onToast={showToast}
             />
-          )}
-
-          {currentRoute === 'study' && (
+          ) : currentRoute === 'study' ? (
             <StudyPage
               tasks={tasks}
               initialTopic={studyContext.topic}
@@ -403,13 +444,9 @@ export default function App() {
               onNavigate={navigateTo}
               onToast={showToast}
             />
-          )}
-
-          {currentRoute === 'tutor' && (
+          ) : currentRoute === 'tutor' ? (
             <TutorPage onToast={showToast} />
-          )}
-
-          {currentRoute === 'calendar' && (
+          ) : currentRoute === 'calendar' ? (
             <CalendarPage
               tasks={tasks}
               onRefreshTasks={async () => {
@@ -419,18 +456,14 @@ export default function App() {
               showToast={showToast}
               pushNotification={pushNotification}
             />
-          )}
-
-          {currentRoute === 'progress' && (
+          ) : currentRoute === 'progress' ? (
             <ProgressPage
               report={progressReport}
               onOpenCheckin={() => setCheckinOpen(true)}
               onNavigateStudy={(topic, startQuiz = false) => navigateTo('study', { topic, startQuiz })}
               isDarkMode={isDark}
             />
-          )}
-
-          {currentRoute === 'settings' && (
+          ) : (
             <SettingsPage
               user={user}
               isDarkMode={isDark}
@@ -442,7 +475,7 @@ export default function App() {
         </main>
 
         {/* ==================== MOBILE BOTTOM NAVIGATION BAR ==================== */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-notion-bg/95 dark:bg-notion-darkBg/95 backdrop-blur-md border-t border-notion-border dark:border-notion-darkBorder px-1 py-1 shadow-lg">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-notion-bg/95 dark:bg-notion-darkBg/95 backdrop-blur-md border-t border-notion-border dark:border-notion-darkBorder px-1 py-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] shadow-lg">
           <div className="grid grid-cols-6 gap-0.5 text-center">
             {[
               { id: 'home', label: 'Home', icon: HomeIcon },

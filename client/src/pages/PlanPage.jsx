@@ -269,9 +269,14 @@ Unit 2: Computer Networks
           <button
             type="submit"
             disabled={adding}
-            className="w-full py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+            className="w-full py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
           >
-            {adding ? 'Adding...' : '+ Add & Mark on Calendar'}
+            {adding ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Adding topic...
+              </>
+            ) : '+ Add & Mark on Calendar'}
           </button>
         </form>
       </div>
@@ -286,7 +291,12 @@ Unit 2: Computer Networks
         </div>
 
         <div className="space-y-2.5">
-          {modules.map((mod) => {
+          {modules.length === 0 ? (
+            <div className="p-6 rounded-xl border border-dashed border-notion-border dark:border-notion-darkBorder text-center">
+              <p className="text-sm font-semibold">Your study roadmap is empty</p>
+              <p className="text-xs text-notion-muted mt-1">Add a topic above or generate a plan from your syllabus.</p>
+            </div>
+          ) : modules.map((mod) => {
             const isExpanded = openMods[mod.id] !== false; // default open
             const doneCount = mod.topics.filter(t => t.status === 'completed' || t.masteryScore >= 75).length;
             return (

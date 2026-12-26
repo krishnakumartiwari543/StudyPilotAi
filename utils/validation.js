@@ -8,6 +8,14 @@ function isOptionalString(value, maxLength = 500) {
   return value === undefined || (typeof value === 'string' && value.length <= maxLength);
 }
 
+function isValidEmail(value, maxLength = 254) {
+  if (typeof value !== 'string') return false;
+  const email = value.trim();
+  return email.length > 0 &&
+    email.length <= maxLength &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 function isValidDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
@@ -32,6 +40,7 @@ function isIntegerInRange(value, min, max) {
 module.exports = {
   isNonEmptyString,
   isOptionalString,
+  isValidEmail,
   isValidDate,
   isValidTime,
   isValidObjectId,

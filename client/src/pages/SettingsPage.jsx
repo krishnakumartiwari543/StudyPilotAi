@@ -105,7 +105,7 @@ export default function SettingsPage({ user, isDarkMode, onToggleTheme, onLogout
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-medium">{user?.name || 'Administrator'}</div>
-            <div className="text-[11px] text-notion-muted">Username: <span className="font-mono font-semibold">@{user?.username || 'admin'}</span></div>
+            <div className="text-[11px] text-notion-muted">Email: <span className="font-mono font-semibold">{user?.email || 'admin'}</span></div>
           </div>
           <button
             type="button"

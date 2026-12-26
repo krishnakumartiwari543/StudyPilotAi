@@ -68,16 +68,16 @@ async function apiRequest(path, { method = 'GET', token, body } = {}) {
   return { status: response.status, data };
 }
 
-async function registerUser(username = 'test-user') {
+async function registerUser(email = 'test-user@example.com') {
   const result = await apiRequest('/api/auth/register', {
     method: 'POST',
     body: {
-      username,
+      email,
       password: 'password',
       name: 'Test Student'
     }
   });
-  assert.equal(result.status, 201);
+  assert.equal(result.status, 201, JSON.stringify(result.data));
   assert.equal(result.data.ok, true);
   return {
     token: result.data.token,
@@ -167,18 +167,18 @@ test('auth register, login, and authenticated user lookup', { timeout: 30_000 },
   const registered = await apiRequest('/api/auth/register', {
     method: 'POST',
     body: {
-      username: 'Auth Student',
+      email: '  Auth.Student@Example.COM  ',
       password: 'password',
       name: 'Auth Student'
     }
   });
   assert.equal(registered.status, 201);
-  assert.equal(registered.data.user.username, 'auth student');
+  assert.equal(registered.data.user.email, 'auth.student@example.com');
 
   const login = await apiRequest('/api/auth/login', {
     method: 'POST',
     body: {
-      username: 'AUTH STUDENT',
+      email: 'AUTH.STUDENT@EXAMPLE.COM',
       password: 'password'
     }
   });
@@ -189,7 +189,7 @@ test('auth register, login, and authenticated user lookup', { timeout: 30_000 },
     token: login.data.token
   });
   assert.equal(me.status, 200);
-  assert.equal(me.data.user.username, 'auth student');
+  assert.equal(me.data.user.email, 'auth.student@example.com');
 
   const missingToken = await apiRequest('/api/auth/me');
   assert.equal(missingToken.status, 401);
@@ -197,15 +197,37 @@ test('auth register, login, and authenticated user lookup', { timeout: 30_000 },
   const invalidLogin = await apiRequest('/api/auth/login', {
     method: 'POST',
     body: {
-      username: 'auth student',
+      email: 'auth.student@example.com',
       password: 'wrong-password'
     }
   });
   assert.equal(invalidLogin.status, 401);
+
+  const duplicate = await apiRequest('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'AUTH.STUDENT@example.com',
+      password: 'password',
+      name: 'Duplicate Student'
+    }
+  });
+  assert.equal(duplicate.status, 400);
+  assert.equal(duplicate.data.error, 'Email is already registered.');
+
+  const invalidEmail = await apiRequest('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'not-an-email',
+      password: 'password',
+      name: 'Invalid Student'
+    }
+  });
+  assert.equal(invalidEmail.status, 400);
+  assert.equal(invalidEmail.data.error, 'A valid email and password are required.');
 });
 
 test('quiz input validation rejects malformed requests and answers', { timeout: 30_000 }, async () => {
-  const { token } = await registerUser('validation-user');
+  const { token } = await registerUser('validation-user@example.com');
 
   const missingTopic = await apiRequest('/api/study/quiz', {
     method: 'POST',
@@ -264,8 +286,48 @@ test('quiz input validation rejects malformed requests and answers', { timeout: 
   assert.equal(invalidIndex.status, 400);
 });
 
+test('quiz generation accepts a real taskId and treats missing or null taskId as no task', { timeout: 30_000 }, async () => {
+  const { token, userId } = await registerUser('task-quiz-user@example.com');
+  const Task = require('../models/Task');
+  const task = await Task.create({
+    userId,
+    subject: 'Data Structures',
+    topic: 'Linked List',
+    scheduledDate: '2026-12-26'
+  });
+
+  const withTask = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: {
+      topic: task.topic,
+      taskId: task._id.toString()
+    }
+  });
+  assert.equal(withTask.status, 200);
+
+  const withoutTask = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: {
+      topic: 'Binary Search'
+    }
+  });
+  assert.equal(withoutTask.status, 200);
+
+  const nullTask = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: {
+      topic: 'Stacks',
+      taskId: null
+    }
+  });
+  assert.equal(nullTask.status, 200);
+});
+
 test('quiz submission scores answers server-side and saves topic mastery', { timeout: 30_000 }, async () => {
-  const { token } = await registerUser('scoring-user');
+  const { token } = await registerUser('scoring-user@example.com');
 
   const quiz = await apiRequest('/api/study/quiz', {
     method: 'POST',
@@ -299,7 +361,7 @@ test('quiz submission scores answers server-side and saves topic mastery', { tim
 });
 
 test('progress report merges topic keys and reports topic mastery', { timeout: 30_000 }, async () => {
-  const { token, userId } = await registerUser('progress-user');
+  const { token, userId } = await registerUser('progress-user@example.com');
   const Task = require('../models/Task');
   const QuizAttempt = require('../models/QuizAttempt');
 

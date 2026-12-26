@@ -41,7 +41,7 @@ export default function TopBar({
 
   const meta = ROUTE_META[currentRoute] || ROUTE_META.home;
   const unreadCount = notifications.filter(n => !n.read).length;
-  const displayName = user?.name || user?.username || 'admin';
+  const displayName = user?.name || user?.email || 'admin';
 
   return (
     <header className="sticky top-0 z-30 h-12 bg-notion-bg/90 dark:bg-notion-darkBg/90 backdrop-blur-md border-b border-notion-border dark:border-notion-darkBorder px-3 sm:px-5 flex items-center justify-between gap-2">
@@ -96,7 +96,7 @@ export default function TopBar({
           </button>
 
           {showNotifDropdown && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-notion-bg dark:bg-notion-darkSidebar border border-notion-border dark:border-notion-darkBorder shadow-xl z-50 overflow-hidden">
+            <div className="fixed left-3 right-3 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-xl bg-notion-bg dark:bg-notion-darkSidebar border border-notion-border dark:border-notion-darkBorder shadow-xl z-50 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-notion-border dark:border-notion-darkBorder flex items-center justify-between">
                 <span className="text-xs font-semibold">Study Reminders & Alerts</span>
                 <button onClick={onMarkAllNotificationsRead} className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
@@ -162,7 +162,7 @@ export default function TopBar({
             <div className="absolute right-0 top-10 w-52 rounded-xl bg-notion-bg dark:bg-notion-darkSidebar border border-notion-border dark:border-notion-darkBorder shadow-xl z-50 overflow-hidden py-1">
               <div className="px-3.5 py-2 border-b border-notion-border dark:border-notion-darkBorder">
                 <div className="text-[11px] text-notion-muted">Signed in as</div>
-                <div className="text-xs font-semibold font-mono">{user?.username || 'admin'}</div>
+                <div className="text-xs font-semibold font-mono">{user?.email || 'admin'}</div>
               </div>
               <button
                 onClick={() => { onNavigate('settings'); setShowUserDropdown(false); }}

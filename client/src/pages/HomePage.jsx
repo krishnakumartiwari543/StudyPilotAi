@@ -24,7 +24,7 @@ export default function HomePage({
     .filter(t => t.scheduledDate === today)
     .sort((a, b) => (a.scheduledTime || '').localeCompare(b.scheduledTime || ''));
 
-  const displayName = user?.name || user?.username || 'admin';
+  const displayName = user?.name || user?.email || 'admin';
 
   return (
     <div className="page-enter space-y-8">
@@ -45,7 +45,7 @@ export default function HomePage({
           </div>
           <div className="pr-2">
             <div className="text-xs font-semibold flex items-center gap-1.5">
-              <span>ID: <span className="font-mono">{user?.username || 'admin'}</span></span>
+              <span>Email: <span className="font-mono">{user?.email || 'admin'}</span></span>
             </div>
             <div className="flex items-center gap-2 mt-1.5">
               <button
