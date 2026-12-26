@@ -1,5 +1,5 @@
 const ML_SERVICE_URL = (process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
-const ML_SERVICE_TIMEOUT_MS = 1500;
+const ML_SERVICE_TIMEOUT_MS = 60_000;
 
 async function predictTopicMastery(history) {
   const controller = new AbortController();

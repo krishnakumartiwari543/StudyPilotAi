@@ -20,6 +20,8 @@ const progressRoutes = require('./routes/progress');
 const settingsRoutes = require('./routes/settings');
 
 const app = express();
+app.set('trust proxy', 1);
+
 const PORT = process.env.PORT || 5000;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/studypilot';
 const allowedOrigins = new Set(
