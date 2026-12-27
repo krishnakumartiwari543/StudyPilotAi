@@ -436,6 +436,58 @@ test('quiz submission scores answers server-side and saves topic mastery', { tim
   assert.equal(await TopicMasteryResult.countDocuments({ attemptId: attempt._id }), 5);
 });
 
+test('revision task avoids repeated prefixes and pending duplicates', { timeout: 30_000 }, async () => {
+  const { token } = await registerUser('revision-task-user@example.com');
+  const Task = require('../models/Task');
+
+  const firstQuiz = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: { topic: 'Revision: Sets' }
+  });
+  assert.equal(firstQuiz.status, 200);
+
+  const firstSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: firstQuiz.data.sessionId,
+      answersLog: [0, 0, 0, 0, 0],
+      submissionId: 'revision-first-submission'
+    }
+  });
+  assert.equal(firstSubmission.status, 200);
+  assert.equal(firstSubmission.data.percentage, 20);
+
+  const firstRevision = await Task.findOne({
+    topic: 'Revision: Sets',
+    status: 'pending'
+  }).lean();
+  assert.ok(firstRevision);
+  assert.equal(await Task.countDocuments({ topic: 'Revision: Sets', status: 'pending' }), 1);
+
+  const secondQuiz = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: { topic: 'Revision: Sets' }
+  });
+  assert.equal(secondQuiz.status, 200);
+
+  const secondSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: secondQuiz.data.sessionId,
+      answersLog: [0, 0, 0, 0, 0],
+      submissionId: 'revision-second-submission'
+    }
+  });
+  assert.equal(secondSubmission.status, 200);
+  assert.equal(secondSubmission.data.percentage, 20);
+  assert.equal(await Task.countDocuments({ topic: 'Revision: Sets', status: 'pending' }), 1);
+  assert.equal(await Task.countDocuments({ topic: 'Revision: Revision: Sets' }), 0);
+});
+
 test('progress report merges topic keys and reports topic mastery', { timeout: 30_000 }, async () => {
   const { token, userId } = await registerUser('progress-user@example.com');
   const Task = require('../models/Task');

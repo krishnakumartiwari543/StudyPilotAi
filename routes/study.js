@@ -431,22 +431,32 @@ router.post('/quiz/submit', async (req, res) => {
     if (percentage < 60) {
       const { revisionDate, revisionTime } = getRevisionSchedule();
       const subjectName = matchedTask ? matchedTask.subject : session.subject;
+      const revisionTopic = session.topic.startsWith('Revision: ')
+        ? session.topic
+        : `Revision: ${session.topic}`;
 
-      revisionTask = await Task.create({
+      revisionTask = await Task.findOne({
         userId: req.user._id,
-        subject: subjectName,
-        topic: `Revision: ${session.topic}`,
-        description: `Auto-scheduled spaced repetition revision (scored ${percentage}% on previous quiz). Focus on: ${weakSubtopics.join(', ') || topic}.`,
-        scheduledDate: revisionDate,
-        scheduledTime: revisionTime,
-        durationMins: 45,
-        difficulty: 4,
-        priorityWeight: 85,
-        masteryScore: percentage,
-        status: 'pending',
-        missedCount: 0,
-        cluster: 'High Risk'
+        topic: revisionTopic,
+        status: 'pending'
       });
+      if (!revisionTask) {
+        revisionTask = await Task.create({
+          userId: req.user._id,
+          subject: subjectName,
+          topic: revisionTopic,
+          description: `Auto-scheduled spaced repetition revision (scored ${percentage}% on previous quiz). Focus on: ${weakSubtopics.join(', ') || topic}.`,
+          scheduledDate: revisionDate,
+          scheduledTime: revisionTime,
+          durationMins: 45,
+          difficulty: 4,
+          priorityWeight: 85,
+          masteryScore: percentage,
+          status: 'pending',
+          missedCount: 0,
+          cluster: 'High Risk'
+        });
+      }
     }
 
     return res.json({
