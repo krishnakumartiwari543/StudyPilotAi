@@ -75,6 +75,15 @@ mongoose.connect(MONGO_URI)
     });
   })
   .catch((err) => {
-    console.error('Failed to connect to MongoDB.', err?.code || '');
+    const message = typeof err?.message === 'string'
+      ? err.message
+        .replace(/mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi, '[hidden]')
+        .replace(/(password(?:\s+is)?\s*[=:]\s*)[^\s,;]+/gi, '$1[hidden]')
+      : '';
+    console.error('Failed to connect to MongoDB.', {
+      name: err?.name || '',
+      code: err?.code || '',
+      message
+    });
     process.exit(1);
   });
