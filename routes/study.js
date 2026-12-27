@@ -235,6 +235,7 @@ Respond in strict JSON with the following structure:
       userId: req.user._id,
       topic,
       subject: matchedTask?.subject || 'General',
+      taskId: matchedTask?._id || null,
       questions: questions.slice(0, 5),
       expiresAt: new Date(Date.now() + 30 * 60 * 1000)
     });
@@ -267,7 +268,7 @@ router.post('/quiz/submit', async (req, res) => {
     if (!isValidObjectId(sessionId) || !isNonEmptyString(submissionId, 100)) {
       return res.status(400).json({ error: 'Invalid quiz submission fields.' });
     }
-    if (taskId !== undefined && !isValidObjectId(taskId)) {
+    if (taskId !== undefined && taskId !== null && !isValidObjectId(taskId)) {
       return res.status(400).json({ error: 'Invalid task ID.' });
     }
 

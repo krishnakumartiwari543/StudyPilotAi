@@ -305,6 +305,17 @@ test('quiz generation accepts a real taskId and treats missing or null taskId as
     }
   });
   assert.equal(withTask.status, 200);
+  const withTaskSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: withTask.data.sessionId,
+      answersLog: [0, 1, 2, 3, 0],
+      taskId: task._id.toString(),
+      submissionId: 'with-task-submission'
+    }
+  });
+  assert.equal(withTaskSubmission.status, 200);
 
   const withoutTask = await apiRequest('/api/study/quiz', {
     method: 'POST',
@@ -314,6 +325,11 @@ test('quiz generation accepts a real taskId and treats missing or null taskId as
     }
   });
   assert.equal(withoutTask.status, 200);
+  const QuizSession = require('../models/QuizSession');
+  const sessionWithTask = await QuizSession.findById(withTask.data.sessionId).lean();
+  assert.equal(sessionWithTask.taskId.toString(), task._id.toString());
+  const sessionWithoutTask = await QuizSession.findById(withoutTask.data.sessionId).lean();
+  assert.equal(sessionWithoutTask.taskId, null);
 
   const nullTask = await apiRequest('/api/study/quiz', {
     method: 'POST',
@@ -324,6 +340,66 @@ test('quiz generation accepts a real taskId and treats missing or null taskId as
     }
   });
   assert.equal(nullTask.status, 200);
+});
+
+test('quiz submission accepts null or missing taskId and rejects invalid taskId strings', { timeout: 30_000 }, async () => {
+  const { token } = await registerUser('submission-task-user@example.com');
+
+  const noTaskQuiz = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: {
+      topic: 'Binary Search',
+      taskId: null
+    }
+  });
+  assert.equal(noTaskQuiz.status, 200);
+
+  const noTaskSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: noTaskQuiz.data.sessionId,
+      answersLog: [0, 1, 2, 3, 0],
+      taskId: null,
+      submissionId: 'no-task-submission'
+    }
+  });
+  assert.equal(noTaskSubmission.status, 200);
+  const QuizSession = require('../models/QuizSession');
+  const noTaskSession = await QuizSession.findById(noTaskQuiz.data.sessionId).lean();
+  assert.equal(noTaskSession.taskId, null);
+
+  const missingTaskQuiz = await apiRequest('/api/study/quiz', {
+    method: 'POST',
+    token,
+    body: { topic: 'Stacks' }
+  });
+  assert.equal(missingTaskQuiz.status, 200);
+
+  const missingTaskSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: missingTaskQuiz.data.sessionId,
+      answersLog: [0, 1, 2, 3, 0],
+      submissionId: 'missing-task-submission'
+    }
+  });
+  assert.equal(missingTaskSubmission.status, 200);
+
+  const invalidTaskSubmission = await apiRequest('/api/study/quiz/submit', {
+    method: 'POST',
+    token,
+    body: {
+      sessionId: missingTaskQuiz.data.sessionId,
+      answersLog: [0, 1, 2, 3, 0],
+      taskId: 'not-an-object-id',
+      submissionId: 'invalid-task-submission'
+    }
+  });
+  assert.equal(invalidTaskSubmission.status, 400);
+  assert.equal(invalidTaskSubmission.data.error, 'Invalid task ID.');
 });
 
 test('quiz submission scores answers server-side and saves topic mastery', { timeout: 30_000 }, async () => {

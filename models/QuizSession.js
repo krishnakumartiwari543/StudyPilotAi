@@ -15,6 +15,11 @@ const quizSessionSchema = new mongoose.Schema({
     type: String,
     default: 'General'
   },
+  taskId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Task',
+    default: null
+  },
   questions: {
     type: Array,
     default: []
