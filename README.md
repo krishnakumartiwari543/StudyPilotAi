@@ -1,5 +1,11 @@
 # StudyPilot AI
+## 🚀 Live Demo
 
+**[Open StudyPilot AI](https://studypilotai-1-bjgs.onrender.com)**
+
+> Hosted on Render's free plan, so the first load may take about a minute.
+> Topic mastery needs the ML service to wake up too: open its
+> [health check](https://studypilotai-gq0m.onrender.com/health) first.
 StudyPilot AI is a full-stack personalized study workspace for planning
 subjects, generating study material, taking quizzes, chatting with a tutor,
 and reviewing progress.
